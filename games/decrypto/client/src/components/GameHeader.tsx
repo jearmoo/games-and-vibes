@@ -325,55 +325,57 @@ function GameSettingsPanel({ onClose }: { onClose: () => void }) {
             </div>
           </div>
 
-          <div className="rounded-2xl border border-white/10 bg-black/20 p-4">
-            <div className="flex items-center justify-between gap-4">
-              <div className="min-w-0">
-                <div className="text-xs uppercase tracking-widest text-gray-300">Clue lock timer</div>
-                <div className="mt-1 text-xs leading-relaxed text-gray-500">
-                  {clueTimerEnabled
-                    ? `${clueTimerSeconds} seconds after the first clue-giver locks.`
-                    : 'Off. Both clue-givers must lock manually.'}
+          {!threePlayer && (
+            <div className="rounded-2xl border border-white/10 bg-black/20 p-4">
+              <div className="flex items-center justify-between gap-4">
+                <div className="min-w-0">
+                  <div className="text-xs uppercase tracking-widest text-gray-300">Clue lock timer</div>
+                  <div className="mt-1 text-xs leading-relaxed text-gray-500">
+                    {clueTimerEnabled
+                      ? `${clueTimerSeconds} seconds after the first clue-giver locks.`
+                      : 'Off. Both clue-givers must lock manually.'}
+                  </div>
                 </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={clueTimerEnabled}
+                  disabled={!isHost}
+                  onClick={toggleClueTimer}
+                  className={`relative h-8 w-14 shrink-0 rounded-full border transition-all active:scale-[0.97] ${
+                    clueTimerEnabled
+                      ? 'border-amber-300/40 bg-amber-400/20 shadow-[0_0_18px_rgba(251,191,36,0.14)]'
+                      : 'border-white/10 bg-surface-raised'
+                  } ${isHost ? 'cursor-pointer hover:bg-surface-hover' : 'cursor-not-allowed opacity-60'}`}
+                >
+                  <span
+                    className={`absolute left-px top-px h-7 w-7 rounded-full transition-transform duration-200 ${
+                      clueTimerEnabled ? 'translate-x-6 bg-amber-200' : 'translate-x-0 bg-gray-500'
+                    }`}
+                  />
+                </button>
               </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={clueTimerEnabled}
-                disabled={!isHost}
-                onClick={toggleClueTimer}
-                className={`relative h-8 w-14 shrink-0 rounded-full border transition-all active:scale-[0.97] ${
-                  clueTimerEnabled
-                    ? 'border-amber-300/40 bg-amber-400/20 shadow-[0_0_18px_rgba(251,191,36,0.14)]'
-                    : 'border-white/10 bg-surface-raised'
-                } ${isHost ? 'cursor-pointer hover:bg-surface-hover' : 'cursor-not-allowed opacity-60'}`}
-              >
-                <span
-                  className={`absolute left-px top-px h-7 w-7 rounded-full transition-transform duration-200 ${
-                    clueTimerEnabled ? 'translate-x-6 bg-amber-200' : 'translate-x-0 bg-gray-500'
-                  }`}
+              <div className={`mt-3 flex items-center gap-2 ${clueTimerEnabled ? '' : 'opacity-40'}`}>
+                <input
+                  type="number"
+                  min={1}
+                  max={86_400}
+                  step={1}
+                  inputMode="numeric"
+                  value={timerDraft}
+                  disabled={!isHost || !clueTimerEnabled}
+                  onChange={(event) => setTimerDraft(event.target.value)}
+                  onBlur={commitTimer}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') event.currentTarget.blur();
+                  }}
+                  className="game-input min-w-0 flex-1 rounded-xl px-3 py-2 text-base text-white disabled:cursor-not-allowed"
+                  aria-label="Clue timer seconds"
                 />
-              </button>
+                <span className="shrink-0 text-xs uppercase tracking-widest text-gray-500">seconds</span>
+              </div>
             </div>
-            <div className={`mt-3 flex items-center gap-2 ${clueTimerEnabled ? '' : 'opacity-40'}`}>
-              <input
-                type="number"
-                min={1}
-                max={86_400}
-                step={1}
-                inputMode="numeric"
-                value={timerDraft}
-                disabled={!isHost || !clueTimerEnabled}
-                onChange={(event) => setTimerDraft(event.target.value)}
-                onBlur={commitTimer}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter') event.currentTarget.blur();
-                }}
-                className="game-input min-w-0 flex-1 rounded-xl px-3 py-2 text-base text-white disabled:cursor-not-allowed"
-                aria-label="Clue timer seconds"
-              />
-              <span className="shrink-0 text-xs uppercase tracking-widest text-gray-500">seconds</span>
-            </div>
-          </div>
+          )}
 
           {threePlayer && (
             <div className="rounded-2xl border border-white/10 bg-black/20 p-4">

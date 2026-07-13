@@ -557,7 +557,7 @@ describe('DecryptoRoom', () => {
     expect(room.reveals).toHaveLength(1);
   });
 
-  it('scores 3-player intercepts and misdecrypts as Interceptor tokens without miscommunication tokens', () => {
+  it('scores 3-player intercepts and miscommunications as Interceptor tokens without miscommunication tokens', () => {
     const room = startThreePlayerWordSetup('red');
     lockThreePlayerWords(room);
     resolveThreePlayerRound(room);

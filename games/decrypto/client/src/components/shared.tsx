@@ -249,8 +249,8 @@ export function HowToPlayPanel({
               </div>
             </div>
             <p className="text-xs text-gray-500">
-              A correct intercept earns 1 token. An Encryptor Team misdecrypt earns another, so the Interceptor can gain
-              2 tokens in one round. Three-player games do not use the keyword tiebreaker.
+              A correct intercept earns 1 token. An Encryptor Team miscommunication earns another, so the Interceptor
+              can gain 2 tokens in one round. Three-player games do not use the keyword tiebreaker.
             </p>
           </div>
         ) : (
@@ -1382,7 +1382,7 @@ export function SignalHistory({
           const outcomes = isThreePlayerMode(gameMode, threePlayer)
             ? [
                 ...(record.interceptCorrect ? [{ label: 'INTERCEPT +1', className: 'text-emerald-300' }] : []),
-                ...(!record.decryptCorrect ? [{ label: 'MISDECRYPT +1', className: 'text-rose-300' }] : []),
+                ...(!record.decryptCorrect ? [{ label: 'MISCOMMUNICATION +1', className: 'text-rose-300' }] : []),
               ]
             : [
                 ...(record.interceptCorrect ? [{ label: 'INTERCEPT', className: 'text-emerald-300' }] : []),
