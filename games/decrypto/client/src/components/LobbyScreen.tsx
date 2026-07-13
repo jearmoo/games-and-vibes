@@ -24,6 +24,8 @@ export default function LobbyScreen() {
   const players = useGameStore((s) => s.room?.players ?? []);
   const hostId = useGameStore((s) => s.room?.hostId ?? null);
   const offlineAwareness = useGameStore((s) => s.room?.settings.offlineAwareness ?? true);
+  const threePlayerMaxRounds = useGameStore((s) => s.room?.settings.threePlayerMaxRounds ?? 5);
+  const threePlayerTokenTarget = useGameStore((s) => s.room?.settings.threePlayerTokenTarget ?? 2);
   const host = useIsHost();
   const me = useMyPlayer();
   const red = useTeamPlayers('red');
@@ -50,6 +52,15 @@ export default function LobbyScreen() {
     redEligibleCount + blueEligibleCount === 3 &&
     ((redEligibleCount === 2 && blueEligibleCount === 1) || (redEligibleCount === 1 && blueEligibleCount === 2));
   const canStart = standardCanStart || threePlayerCanStart;
+  const lobbyThreePlayer =
+    threePlayerCanStart && !standardCanStart
+      ? {
+          encryptorTeam: redEligibleCount === 2 ? ('red' as const) : ('blue' as const),
+          interceptorTeam: redEligibleCount === 1 ? ('red' as const) : ('blue' as const),
+          maxRounds: threePlayerMaxRounds,
+          tokenTarget: threePlayerTokenTarget,
+        }
+      : undefined;
 
   const handleStart = () => {
     if (!canStart || starting) return;
@@ -204,7 +215,13 @@ export default function LobbyScreen() {
           onCancel={() => setConfirmHostId(null)}
         />
       )}
-      {helpOpen && <HowToPlayPanel onClose={() => setHelpOpen(false)} />}
+      {helpOpen && (
+        <HowToPlayPanel
+          onClose={() => setHelpOpen(false)}
+          gameMode={lobbyThreePlayer ? 'three-player' : 'standard'}
+          threePlayer={lobbyThreePlayer}
+        />
+      )}
     </div>
   );
 }

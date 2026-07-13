@@ -10,6 +10,7 @@ export interface ThreePlayerConfig {
   encryptorTeam: TeamId;
   interceptorTeam: TeamId;
   maxRounds: number;
+  tokenTarget: number;
 }
 
 export type CodeDigit = 1 | 2 | 3 | 4;
@@ -37,7 +38,8 @@ export const DECRYPTO_CODE_LENGTH = 3;
 
 export const CODE_DIGITS: CodeDigit[] = [1, 2, 3, 4];
 
-export const CLUE_TIMER_SECONDS = 30;
+export const DEFAULT_CLUE_TIMER_SECONDS = 30;
+export const MIN_REVEAL_DISPLAY_MS = 1_500;
 
 export const MAX_DRAWING_DATA_URL_LENGTH = 160_000;
 
@@ -67,6 +69,9 @@ export interface DecryptoSettings extends RoomSettings {
   maxMiscommunications: number;
   tiebreakerVocabularyMode: TiebreakerVocabularyMode;
   offlineAwareness: boolean;
+  clueTimerSeconds: number | null;
+  threePlayerMaxRounds: number;
+  threePlayerTokenTarget: number;
 }
 
 export interface TeamScore {
@@ -130,6 +135,11 @@ export interface PrivateTeamState {
   isEncryptor: boolean;
   code?: Code;
   guessShares?: GuessShare[];
+  lockedGuess?: {
+    targetTeam: TeamId;
+    kind: GuessKind;
+    code: Code;
+  };
 }
 
 export interface ClueRecord {
@@ -253,7 +263,10 @@ export const DecryptoEvent = {
   RejectEncryptorSwap: 'decrypto:rejectEncryptorSwap',
   PostGuessShare: 'decrypto:postGuessShare',
   SubmitGuess: 'decrypto:submitGuess',
+  UnlockGuess: 'decrypto:unlockGuess',
   SetOfflineAwareness: 'decrypto:setOfflineAwareness',
+  SetClueTimer: 'decrypto:setClueTimer',
+  SetThreePlayerRules: 'decrypto:setThreePlayerRules',
   SetTiebreakerVocabularyMode: 'decrypto:setTiebreakerVocabularyMode',
   SubmitTiebreaker: 'decrypto:submitTiebreaker',
   UnlockTiebreaker: 'decrypto:unlockTiebreaker',
@@ -302,6 +315,11 @@ export interface SubmitGuessPayload {
 
 export type PostGuessSharePayload = SubmitGuessPayload;
 
+export interface UnlockGuessPayload {
+  team: TeamId;
+  kind: GuessKind;
+}
+
 export interface SubmitTiebreakerPayload {
   guesses: string[];
 }
@@ -312,6 +330,15 @@ export interface SetTiebreakerVocabularyModePayload {
 
 export interface SetOfflineAwarenessPayload {
   enabled: boolean;
+}
+
+export interface SetClueTimerPayload {
+  seconds: number | null;
+}
+
+export interface SetThreePlayerRulesPayload {
+  maxRounds: number;
+  tokenTarget: number;
 }
 
 export interface ReleaseWordsPayload {
@@ -341,7 +368,10 @@ export interface DecryptoClientToServerEvents {
   [DecryptoEvent.RejectEncryptorSwap]: () => void;
   [DecryptoEvent.PostGuessShare]: (payload: PostGuessSharePayload) => void;
   [DecryptoEvent.SubmitGuess]: (payload: SubmitGuessPayload) => void;
+  [DecryptoEvent.UnlockGuess]: (payload: UnlockGuessPayload) => void;
   [DecryptoEvent.SetOfflineAwareness]: (payload: SetOfflineAwarenessPayload) => void;
+  [DecryptoEvent.SetClueTimer]: (payload: SetClueTimerPayload) => void;
+  [DecryptoEvent.SetThreePlayerRules]: (payload: SetThreePlayerRulesPayload) => void;
   [DecryptoEvent.SetTiebreakerVocabularyMode]: (payload: SetTiebreakerVocabularyModePayload) => void;
   [DecryptoEvent.SubmitTiebreaker]: (payload: SubmitTiebreakerPayload) => void;
   [DecryptoEvent.UnlockTiebreaker]: () => void;

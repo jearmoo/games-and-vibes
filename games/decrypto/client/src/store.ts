@@ -50,7 +50,10 @@ export interface GameStore {
   rejectEncryptorSwap: () => void;
   postGuessShare: (args: { team: TeamId; kind: GuessKind; code: Code }) => void;
   submitGuess: (args: { team: TeamId; kind: GuessKind; code: Code }) => void;
+  unlockGuess: (args: { team: TeamId; kind: GuessKind }) => void;
   setOfflineAwareness: (enabled: boolean) => void;
+  setClueTimer: (seconds: number | null) => void;
+  setThreePlayerRules: (args: { maxRounds: number; tokenTarget: number }) => void;
   setTiebreakerVocabularyMode: (mode: TiebreakerVocabularyMode) => void;
   submitTiebreaker: (guesses: string[]) => void;
   unlockTiebreaker: () => void;
@@ -140,8 +143,17 @@ export const useGameStore = create<GameStore>((set, get) => ({
   submitGuess: ({ team, kind, code }) => {
     socket.emit(DecryptoEvent.SubmitGuess, { team, kind, code });
   },
+  unlockGuess: ({ team, kind }) => {
+    socket.emit(DecryptoEvent.UnlockGuess, { team, kind });
+  },
   setOfflineAwareness: (enabled) => {
     socket.emit(DecryptoEvent.SetOfflineAwareness, { enabled });
+  },
+  setClueTimer: (seconds) => {
+    socket.emit(DecryptoEvent.SetClueTimer, { seconds });
+  },
+  setThreePlayerRules: ({ maxRounds, tokenTarget }) => {
+    socket.emit(DecryptoEvent.SetThreePlayerRules, { maxRounds, tokenTarget });
   },
   setTiebreakerVocabularyMode: (mode) => {
     socket.emit(DecryptoEvent.SetTiebreakerVocabularyMode, { mode });

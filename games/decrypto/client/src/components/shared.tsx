@@ -174,7 +174,16 @@ export function possessiveName(name: string): string {
   return name.endsWith('s') ? `${name}'` : `${name}'s`;
 }
 
-export function HowToPlayPanel({ onClose }: { onClose: () => void }) {
+export function HowToPlayPanel({
+  onClose,
+  gameMode,
+  threePlayer,
+}: {
+  onClose: () => void;
+  gameMode?: DecryptoGameMode;
+  threePlayer?: ThreePlayerConfig;
+}) {
+  const threePlayerActive = isThreePlayerMode(gameMode, threePlayer);
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
@@ -216,36 +225,66 @@ export function HowToPlayPanel({ onClose }: { onClose: () => void }) {
           </button>
         </div>
 
-        <div className="space-y-3 text-sm leading-relaxed text-gray-300">
-          <p>
-            Each team has 4 secret keywords. Your team gives clues that point to three of those words in a hidden order.
-          </p>
-          <div className="rounded-xl border border-white/10 bg-black/20 p-3">
-            <div className="mb-1 text-[10px] tracking-[0.25em] text-gray-500 uppercase">Round flow</div>
+        {threePlayerActive ? (
+          <div className="space-y-3 text-sm leading-relaxed text-gray-300">
             <p>
-              The encryptor sees a 3-number code, gives three clues, then teammates guess the order. From round 2 on,
-              the other team also tries to intercept your code.
+              The two-player Encryptor Team shares 4 secret keywords. The solo Interceptor watches their signals and
+              tries to collect tokens.
+            </p>
+            <div className="rounded-xl border border-white/10 bg-black/20 p-3">
+              <div className="mb-1 text-[10px] tracking-[0.25em] text-gray-500 uppercase">Round flow</div>
+              <p>
+                One Encryptor sees a 3-number code and gives three clues. Their teammate decrypts the order. From round
+                2 on, the Interceptor also guesses the code; round 1 has no intercept.
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="rounded-xl border border-emerald-400/20 bg-emerald-500/10 p-3">
+                <div className="font-display tracking-wider text-emerald-200">Interceptor</div>
+                <p className="mt-1 text-xs text-gray-300">Wins at {threePlayer.tokenTarget} tokens.</p>
+              </div>
+              <div className="rounded-xl border border-cyan-400/20 bg-cyan-500/10 p-3">
+                <div className="font-display tracking-wider text-cyan-100">Encryptors</div>
+                <p className="mt-1 text-xs text-gray-300">Win by surviving {threePlayer.maxRounds} rounds.</p>
+              </div>
+            </div>
+            <p className="text-xs text-gray-500">
+              A correct intercept earns 1 token. An Encryptor Team misdecrypt earns another, so the Interceptor can gain
+              2 tokens in one round. Three-player games do not use the keyword tiebreaker.
             </p>
           </div>
-          <div className="grid grid-cols-2 gap-2">
-            <div className="rounded-xl border border-emerald-400/20 bg-emerald-500/10 p-3">
-              <div className="font-display tracking-wider text-emerald-200">Win</div>
-              <p className="mt-1 text-xs text-gray-300">Intercept 2 enemy transmissions.</p>
+        ) : (
+          <div className="space-y-3 text-sm leading-relaxed text-gray-300">
+            <p>
+              Each team has 4 secret keywords. Your team gives clues that point to three of those words in a hidden
+              order.
+            </p>
+            <div className="rounded-xl border border-white/10 bg-black/20 p-3">
+              <div className="mb-1 text-[10px] tracking-[0.25em] text-gray-500 uppercase">Round flow</div>
+              <p>
+                The encryptor sees a 3-number code, gives three clues, then teammates guess the order. From round 2 on,
+                the other team also tries to intercept your code.
+              </p>
             </div>
-            <div className="rounded-xl border border-rose-400/20 bg-rose-500/10 p-3">
-              <div className="font-display tracking-wider text-rose-200">Avoid</div>
-              <p className="mt-1 text-xs text-gray-300">2 team miscommunications.</p>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="rounded-xl border border-emerald-400/20 bg-emerald-500/10 p-3">
+                <div className="font-display tracking-wider text-emerald-200">Win</div>
+                <p className="mt-1 text-xs text-gray-300">Intercept 2 enemy transmissions.</p>
+              </div>
+              <div className="rounded-xl border border-rose-400/20 bg-rose-500/10 p-3">
+                <div className="font-display tracking-wider text-rose-200">Avoid</div>
+                <p className="mt-1 text-xs text-gray-300">2 team miscommunications.</p>
+              </div>
             </div>
+            <p className="text-xs text-gray-500">
+              Round 1 has no intercept. Clues can be typed or drawn, but keep them clear enough for your team and vague
+              enough to hide your keywords.
+            </p>
+            <p className="text-xs text-gray-500">
+              With exactly three players split 2v1, the game automatically switches to the dedicated three-player rules.
+            </p>
           </div>
-          <p className="text-xs text-gray-500">
-            Round 1 has no intercept. Clues can be typed or drawn, but keep them clear enough for your team and vague
-            enough to hide your keywords.
-          </p>
-          <p className="text-xs text-gray-500">
-            With exactly three players split 2v1, the two-player side encrypts for up to 5 rounds while the solo
-            Interceptor tries to collect 2 tokens.
-          </p>
-        </div>
+        )}
       </div>
     </div>,
     document.body,
@@ -351,7 +390,7 @@ export function ScoreStrip({
               <div className="mt-0.5 truncate text-[10px] uppercase tracking-widest text-gray-500">{roleLabel}</div>
             )}
             {threePlayerActive ? (
-              <div className="mt-1 grid grid-cols-2 gap-2 text-[11px] text-gray-400">
+              <div className="mt-1 text-[11px] text-gray-400">
                 <div>
                   <span className="block text-gray-500 uppercase tracking-widest">
                     {isInterceptor ? 'Tokens' : 'Round'}
@@ -359,15 +398,14 @@ export function ScoreStrip({
                   <span className="font-display text-white text-lg">
                     {isInterceptor ? scores[team].intercepts : Math.min(round ?? 0, threePlayer.maxRounds)}
                   </span>
-                  <span className="text-gray-600"> /{isInterceptor ? 2 : threePlayer.maxRounds}</span>
-                </div>
-                <div>
-                  <span className="block text-gray-500 uppercase tracking-widest text-[10px]">Goal</span>
-                  <span className="font-display text-white text-lg">{isInterceptor ? '2' : '5'}</span>
+                  <span className="text-gray-600">
+                    {' '}
+                    /{isInterceptor ? threePlayer.tokenTarget : threePlayer.maxRounds}
+                  </span>
                 </div>
               </div>
             ) : (
-              <div className="mt-1 grid grid-cols-2 gap-2 text-[11px] text-gray-400">
+              <div className="mt-1 text-[11px] text-gray-400">
                 <div>
                   <span className="block text-gray-500 uppercase tracking-widest">
                     <span className="sm:hidden">Ints</span>
@@ -451,11 +489,10 @@ export function MobileScoreSummary({
                   <span className="font-display text-white text-lg">
                     {isInterceptor ? scores[team].intercepts : Math.min(round ?? 0, threePlayer.maxRounds)}
                   </span>
-                  <span className="text-gray-600"> /{isInterceptor ? 2 : threePlayer.maxRounds}</span>
-                </div>
-                <div>
-                  <span className="block text-gray-500 uppercase tracking-widest text-[10px]">Goal</span>
-                  <span className="font-display text-white text-lg">{isInterceptor ? '2' : '5'}</span>
+                  <span className="text-gray-600">
+                    {' '}
+                    /{isInterceptor ? threePlayer.tokenTarget : threePlayer.maxRounds}
+                  </span>
                 </div>
               </div>
             ) : (
@@ -675,21 +712,43 @@ export function AnimatedLockButton({
   );
 }
 
-function cluesForSlot(history: ClueRecord[], team: TeamId, slotIndex: number) {
+export interface BankClue {
+  clue: ClueContent;
+  round: number;
+  encryptorName: string;
+  miscommunication: boolean;
+  actualSlot?: number;
+}
+
+export function cluesForSlot(history: ClueRecord[], team: TeamId, slotIndex: number): BankClue[] {
   const digit = slotIndex + 1;
   return history.flatMap((record) => {
     if (record.team !== team) return [];
-    return record.code.flatMap((codeDigit, clueIndex) =>
-      codeDigit === digit
-        ? [
-            {
-              clue: record.clues[clueIndex],
-              round: record.round,
-              encryptorName: record.encryptorName,
-            },
-          ]
-        : [],
-    );
+    return record.code.flatMap((codeDigit, clueIndex) => {
+      const clues: BankClue[] = [];
+      if (codeDigit === digit) {
+        clues.push({
+          clue: record.clues[clueIndex],
+          round: record.round,
+          encryptorName: record.encryptorName,
+          miscommunication: false,
+        });
+      }
+      if (
+        !record.decryptCorrect &&
+        record.decryptGuess?.[clueIndex] === digit &&
+        record.decryptGuess[clueIndex] !== codeDigit
+      ) {
+        clues.push({
+          clue: record.clues[clueIndex],
+          round: record.round,
+          encryptorName: record.encryptorName,
+          miscommunication: true,
+          actualSlot: codeDigit,
+        });
+      }
+      return clues;
+    });
   });
 }
 
@@ -716,6 +775,7 @@ export function ClueBank({
 }) {
   const [flipRotation, setFlipRotation] = useState(0);
   const [internalWordsHidden, setInternalWordsHidden] = useState(false);
+  const [showMiscommunicationClues, setShowMiscommunicationClues] = useState(true);
   const [mobileExpanded, setMobileExpanded] = useState(false);
   const [dragX, setDragX] = useState(0);
   const swipeStart = useRef<{ x: number; y: number; pointerId: number } | null>(null);
@@ -745,6 +805,8 @@ export function ClueBank({
           active
           onFlip={() => undefined}
           showFlip={false}
+          showMiscommunicationClues={showMiscommunicationClues}
+          setShowMiscommunicationClues={setShowMiscommunicationClues}
           className=""
         />
       </div>
@@ -839,6 +901,8 @@ export function ClueBank({
           active={!flipped}
           onFlip={() => rotateCard(180)}
           showFlip
+          showMiscommunicationClues={showMiscommunicationClues}
+          setShowMiscommunicationClues={setShowMiscommunicationClues}
           className="[grid-area:1/1] [backface-visibility:hidden]"
         />
         <ClueBankFace
@@ -856,6 +920,8 @@ export function ClueBank({
           active={flipped}
           onFlip={() => rotateCard(180)}
           showFlip
+          showMiscommunicationClues={showMiscommunicationClues}
+          setShowMiscommunicationClues={setShowMiscommunicationClues}
           className="[grid-area:1/1] [backface-visibility:hidden] [transform:rotateY(180deg)]"
         />
       </div>
@@ -884,6 +950,8 @@ function ClueBankFace({
   active,
   onFlip,
   showFlip,
+  showMiscommunicationClues,
+  setShowMiscommunicationClues,
   className,
 }: {
   team: TeamId;
@@ -901,6 +969,8 @@ function ClueBankFace({
   active: boolean;
   onFlip: () => void;
   showFlip: boolean;
+  showMiscommunicationClues: boolean;
+  setShowMiscommunicationClues: Dispatch<SetStateAction<boolean>>;
   className: string;
 }) {
   const style = TEAM_STYLES[team];
@@ -912,6 +982,8 @@ function ClueBankFace({
   const backFlipCueColor = otherTeam(myTeam) === 'red' ? 'bg-rose-300' : 'bg-cyan-200';
   const visibleFlipCueRotation = front ? flipCueRotation : -flipCueRotation;
   const useCompactMobile = !mobileExpanded;
+  const hasMiscommunicationClues =
+    !front && history.some((record) => record.team === team && !record.decryptCorrect && !!record.decryptGuess);
 
   return (
     <div
@@ -992,6 +1064,19 @@ function ClueBankFace({
               )}
             </svg>
           </button>
+          {hasMiscommunicationClues && (
+            <button
+              type="button"
+              onClick={() => setShowMiscommunicationClues((shown) => !shown)}
+              aria-pressed={showMiscommunicationClues}
+              className={`${wordBankUpperButtonClass} whitespace-nowrap px-2 text-[8px] sm:text-[10px]`}
+            >
+              <span className="sm:hidden">{showMiscommunicationClues ? 'Hide miscom' : 'Show miscom'}</span>
+              <span className="hidden sm:inline">
+                {showMiscommunicationClues ? 'Hide miscom clues' : 'Show miscom clues'}
+              </span>
+            </button>
+          )}
           {showFlip && (
             <button
               type="button"
@@ -1025,6 +1110,9 @@ function ClueBankFace({
       >
         {CLUE_BANK_SLOTS.map((slotIndex) => {
           const slotClues = cluesForSlot(history, team, slotIndex);
+          const visibleSlotClues =
+            !front && showMiscommunicationClues ? slotClues : slotClues.filter((item) => !item.miscommunication);
+          const correctClueCount = slotClues.filter((item) => !item.miscommunication).length;
           const label =
             canHideWords && wordsHidden
               ? '••••••'
@@ -1049,7 +1137,7 @@ function ClueBankFace({
                     useCompactMobile ? 'text-[8px] sm:text-[10px]' : 'text-[10px]'
                   }`}
                 >
-                  {slotClues.length}
+                  {correctClueCount}
                   <span className={useCompactMobile ? 'hidden sm:inline' : ''}> clues</span>
                 </div>
               </div>
@@ -1067,16 +1155,38 @@ function ClueBankFace({
                   useCompactMobile ? 'mt-1 gap-1 sm:mt-2 sm:gap-1.5' : 'mt-2 gap-1.5'
                 }`}
               >
-                {slotClues.map((item, index) => (
-                  <ClueChip
-                    key={`${item.round}-${clueLabel(item.clue)}-${index}`}
-                    clue={item.clue}
-                    title={`Round ${item.round} by ${item.encryptorName}`}
-                    previewTitle={`${possessiveName(item.encryptorName)} round ${item.round} drawing clue`}
-                    compactMobile={useCompactMobile}
-                  />
-                ))}
-                {slotClues.length === 0 && (
+                {visibleSlotClues.map((item, index) => {
+                  const title = item.miscommunication
+                    ? `Miscommunication in round ${item.round} by ${item.encryptorName}: guessed slot ${slotIndex + 1}, actual slot ${item.actualSlot}`
+                    : `Round ${item.round} by ${item.encryptorName}`;
+                  return (
+                    <div
+                      key={`${item.round}-${clueLabel(item.clue)}-${item.miscommunication ? 'miscom' : 'correct'}-${index}`}
+                      className={
+                        item.miscommunication
+                          ? 'relative rounded-lg border border-dashed border-rose-300/55 bg-rose-500/10 p-0.5'
+                          : ''
+                      }
+                      title={title}
+                    >
+                      {item.miscommunication && (
+                        <span
+                          aria-label="Miscommunication clue assignment"
+                          className="absolute -right-1 -top-1 z-10 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-rose-300 text-[9px] font-bold text-rose-950 shadow"
+                        >
+                          !
+                        </span>
+                      )}
+                      <ClueChip
+                        clue={item.clue}
+                        title={title}
+                        previewTitle={`${possessiveName(item.encryptorName)} round ${item.round} drawing clue`}
+                        compactMobile={useCompactMobile}
+                      />
+                    </div>
+                  );
+                })}
+                {visibleSlotClues.length === 0 && (
                   <span
                     className={`text-gray-600 transition-[font-size,line-height] duration-300 ease-out ${
                       useCompactMobile ? 'text-[10px] sm:text-xs' : 'text-xs'

@@ -8,18 +8,40 @@ import {
   type ReactNode,
   type SetStateAction,
 } from 'react';
+import {
+  DndContext,
+  DragOverlay,
+  KeyboardSensor,
+  PointerSensor,
+  pointerWithin,
+  useDraggable,
+  useDroppable,
+  useSensor,
+  useSensors,
+  type CollisionDetection,
+  type DragEndEvent,
+  type DragStartEvent,
+} from '@dnd-kit/core';
 import { ConfirmModal, Timer } from '@games/client-core';
 import {
   CODE_DIGITS,
   DecryptoPhase,
   type ClueContent,
-  type Code,
   type CodeDigit,
   type GuessKind,
   type PublicTeamTurnState,
   type TeamId,
 } from '@games/decrypto-shared';
 import { useGameStore } from '../store';
+import {
+  codeToGuessSlots,
+  completeGuessCode,
+  emptyGuessSlots,
+  moveGuessDigit,
+  nextEmptyGuessSlot,
+  placeGuessDigit,
+  type GuessSlots,
+} from '../guessSlots';
 import {
   AnimatedLockButton,
   ClueBank,
@@ -45,6 +67,12 @@ import GameHeader from './GameHeader';
 function createEmptyClues(): ClueContent[] {
   return [createTextClue(), createTextClue(), createTextClue()];
 }
+
+const guessCollisionDetection: CollisionDetection = (args) => {
+  const collisions = pointerWithin(args);
+  const slotCollision = collisions.find(({ id }) => String(id).startsWith('guess-slot-'));
+  return slotCollision ? [slotCollision] : collisions;
+};
 
 export default function TurnScreen() {
   const room = useGameStore((s) => s.room);
@@ -1004,127 +1032,303 @@ function GuessPanel({
   disabled: boolean;
   submittedText: string;
 }) {
-  const [code, setCode] = useState<CodeDigit[]>([]);
+  const [slots, setSlots] = useState<GuessSlots>(emptyGuessSlots);
+  const [selectedSlot, setSelectedSlot] = useState<number | null>(null);
+  const [activeDigit, setActiveDigit] = useState<CodeDigit | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [posting, setPosting] = useState(false);
   const [showTeamGuesses, setShowTeamGuesses] = useState(false);
   const privateState = useGameStore((s) => s.privateState);
-  const canSubmit = code.length === 3 && !disabled && !submitting;
-  const canPost = code.length === 3 && !disabled && !posting;
-  const selected = useMemo(() => new Set(code), [code]);
+  const lockedGuess =
+    privateState?.lockedGuess?.targetTeam === team && privateState.lockedGuess.kind === kind
+      ? privateState.lockedGuess
+      : undefined;
+  const isLocked = disabled;
+  const completeCode = completeGuessCode(slots);
+  const canSubmit = !!completeCode && !isLocked && !submitting;
+  const canPost = !!completeCode && !isLocked && !posting;
+  const selected = useMemo(() => new Set(slots.filter((digit): digit is CodeDigit => digit !== null)), [slots]);
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
+    useSensor(KeyboardSensor),
+  );
   const postedGuesses = (privateState?.guessShares ?? []).filter(
     (share) => share.targetTeam === team && share.kind === kind,
   );
 
-  if (disabled) return <StatusPanel text={submittedText} />;
+  useEffect(() => {
+    if (lockedGuess) setSlots(codeToGuessSlots(lockedGuess.code));
+    setSubmitting(false);
+  }, [lockedGuess]);
+
+  const handleDragStart = (event: DragStartEvent) => {
+    const digit = event.active.data.current?.digit;
+    if (CODE_DIGITS.includes(digit)) setActiveDigit(digit);
+  };
+
+  const handleDragEnd = (event: DragEndEvent) => {
+    setActiveDigit(null);
+    if (isLocked) return;
+    const digit = event.active.data.current?.digit as CodeDigit | undefined;
+    const sourceSlot = event.active.data.current?.sourceSlot as number | null | undefined;
+    if (!digit || !CODE_DIGITS.includes(digit) || !event.over) return;
+    const targetSlot = event.over.data.current?.slotIndex;
+    if (event.over.id === 'guess-number-tray') {
+      const nextSlots = moveGuessDigit(slots, digit, sourceSlot ?? null, null);
+      setSlots(nextSlots);
+      setSelectedSlot(sourceSlot ?? nextEmptyGuessSlot(nextSlots));
+      return;
+    }
+    if (typeof targetSlot === 'number') {
+      const nextSlots = moveGuessDigit(slots, digit, sourceSlot ?? null, targetSlot);
+      setSlots(nextSlots);
+      setSelectedSlot(nextEmptyGuessSlot(nextSlots, targetSlot));
+    }
+  };
+
+  const placeSelectedDigit = (digit: CodeDigit) => {
+    if (isLocked || selected.has(digit)) return;
+    const placement = placeGuessDigit(slots, digit, selectedSlot);
+    setSlots(placement.slots);
+    setSelectedSlot(placement.selectedSlot);
+  };
 
   return (
-    <div className="glass-card rounded-2xl border border-white/10 p-4 space-y-4">
-      <div>
-        <div className="font-display text-xl tracking-wider text-white">{title}</div>
-        <div className="text-gray-400 text-sm mt-1">{description}</div>
-      </div>
+    <DndContext
+      sensors={sensors}
+      collisionDetection={guessCollisionDetection}
+      onDragStart={handleDragStart}
+      onDragCancel={() => setActiveDigit(null)}
+      onDragEnd={handleDragEnd}
+    >
+      <div className={`glass-card space-y-4 rounded-2xl border border-white/10 p-4 ${isLocked ? 'bg-black/10' : ''}`}>
+        <div>
+          <div className="font-display text-xl tracking-wider text-white">{title}</div>
+          <div className="text-gray-400 text-sm mt-1">{description}</div>
+        </div>
 
-      <div className="flex justify-center gap-2">
-        {[0, 1, 2].map((index) => (
-          <div
-            key={index}
-            className="code-chip w-14 h-14 rounded-2xl flex items-center justify-center font-display text-2xl text-white"
-          >
-            {code[index] ?? '?'}
-          </div>
-        ))}
-      </div>
+        <div className="flex justify-center gap-2">
+          {[0, 1, 2].map((index) => (
+            <GuessSlot
+              key={index}
+              index={index}
+              digit={slots[index]}
+              selected={selectedSlot === index}
+              disabled={isLocked}
+              onSelect={() => !isLocked && setSelectedSlot(index)}
+            />
+          ))}
+        </div>
 
-      <div className="grid grid-cols-5 gap-2">
-        {CODE_DIGITS.map((digit) => (
+        <GuessNumberTray disabled={isLocked} selected={selected} onDigitClick={placeSelectedDigit} />
+
+        <div className="rounded-xl border border-white/10 bg-black/15 p-3">
           <button
-            key={digit}
-            onClick={() => {
-              if (selected.has(digit) || code.length >= 3) return;
-              setCode([...code, digit]);
-            }}
-            disabled={selected.has(digit) || code.length >= 3}
-            className="py-3 rounded-xl bg-surface-raised hover:bg-surface-hover border border-white/10 text-white font-display text-xl disabled:opacity-30 active:scale-[0.97] transition-all"
+            type="button"
+            onClick={() => setShowTeamGuesses((value) => !value)}
+            disabled={postedGuesses.length === 0}
+            className="w-full flex items-center justify-between gap-3 text-left text-xs tracking-widest uppercase text-gray-400 disabled:opacity-40"
           >
-            {digit}
+            <span>Team posted guesses</span>
+            <span>{showTeamGuesses ? 'Hide' : `Show (${postedGuesses.length})`}</span>
           </button>
-        ))}
-        <button
-          type="button"
-          onClick={() => setCode(code.slice(0, -1))}
-          disabled={code.length === 0 || submitting}
-          className="flex min-h-12 items-center justify-center rounded-xl border border-white/10 bg-surface-raised text-gray-300 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] transition-all hover:bg-surface-hover hover:text-white active:scale-[0.97] disabled:opacity-30"
-          aria-label="Delete last digit"
-          title="Delete last digit"
-        >
-          <BackspaceIcon />
-        </button>
-      </div>
+          {showTeamGuesses && (
+            <div className="mt-3 space-y-2">
+              {postedGuesses.map((share) => (
+                <div
+                  key={`${share.round}-${share.playerId}-${share.kind}-${share.updatedAt}`}
+                  className="flex items-center justify-between gap-3 rounded-lg bg-black/20 border border-white/10 px-3 py-2"
+                >
+                  <span className="text-gray-300 text-sm truncate">{share.playerName}</span>
+                  <span className="font-display text-white tracking-wider">{formatCode(share.code)}</span>
+                </div>
+              ))}
+              {postedGuesses.length === 0 && (
+                <div className="text-gray-600 text-sm text-center py-2">No guesses posted.</div>
+              )}
+            </div>
+          )}
+        </div>
 
-      <div className="rounded-xl border border-white/10 bg-black/15 p-3">
-        <button
-          type="button"
-          onClick={() => setShowTeamGuesses((value) => !value)}
-          disabled={postedGuesses.length === 0}
-          className="w-full flex items-center justify-between gap-3 text-left text-xs tracking-widest uppercase text-gray-400 disabled:opacity-40"
-        >
-          <span>Team posted guesses</span>
-          <span>{showTeamGuesses ? 'Hide' : `Show (${postedGuesses.length})`}</span>
-        </button>
-        {showTeamGuesses && (
-          <div className="mt-3 space-y-2">
-            {postedGuesses.map((share) => (
-              <div
-                key={`${share.round}-${share.playerId}-${share.kind}-${share.updatedAt}`}
-                className="flex items-center justify-between gap-3 rounded-lg bg-black/20 border border-white/10 px-3 py-2"
-              >
-                <span className="text-gray-300 text-sm truncate">{share.playerName}</span>
-                <span className="font-display text-white tracking-wider">{formatCode(share.code)}</span>
-              </div>
-            ))}
-            {postedGuesses.length === 0 && (
-              <div className="text-gray-600 text-sm text-center py-2">No guesses posted.</div>
-            )}
-          </div>
-        )}
-      </div>
+        {isLocked && <div className="text-center text-xs tracking-wider text-gray-500">{submittedText}</div>}
 
-      <div className="grid grid-cols-2 gap-2">
-        <button
-          onClick={() => {
-            if (!canPost) return;
-            setPosting(true);
-            useGameStore.getState().postGuessShare({ team, kind, code: code as Code });
-            setTimeout(() => setPosting(false), 1500);
-          }}
-          disabled={!canPost}
-          className="py-3 rounded-xl bg-surface-raised hover:bg-surface-hover border border-white/10 text-gray-200 font-display tracking-wider disabled:opacity-30 active:scale-[0.97] transition-all"
-        >
-          {posting ? 'Posted' : 'Post'}
-        </button>
-        <button
-          onClick={() => {
-            if (!canSubmit) return;
-            setSubmitting(true);
-            useGameStore.getState().submitGuess({ team, kind, code: code as Code });
-            setTimeout(() => setSubmitting(false), 5000);
-          }}
-          disabled={!canSubmit}
-          className="btn-success py-3 rounded-xl text-white font-display tracking-wider disabled:opacity-30 disabled:shadow-none active:scale-[0.97] transition-all"
-        >
-          {submitting ? 'Submitting...' : 'Submit Final'}
-        </button>
+        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
+          <button
+            onClick={() => {
+              if (!canPost || !completeCode) return;
+              setPosting(true);
+              useGameStore.getState().postGuessShare({ team, kind, code: completeCode });
+              setTimeout(() => setPosting(false), 1500);
+            }}
+            disabled={!canPost}
+            className="py-3 rounded-xl bg-surface-raised hover:bg-surface-hover border border-white/10 text-gray-200 font-display tracking-wider disabled:opacity-30 active:scale-[0.97] transition-all"
+          >
+            {posting ? 'Posted' : 'Post to Team'}
+          </button>
+          <AnimatedLockButton
+            locked={isLocked}
+            onClick={() => {
+              if (isLocked) {
+                setSubmitting(true);
+                useGameStore.getState().unlockGuess({ team, kind });
+                setTimeout(() => setSubmitting(false), 1500);
+                return;
+              }
+              if (!completeCode) return;
+              setSubmitting(true);
+              useGameStore.getState().submitGuess({ team, kind, code: completeCode });
+              setTimeout(() => setSubmitting(false), 5000);
+            }}
+            disabled={isLocked ? submitting : !canSubmit}
+            lockedLabel="Unlock final guess"
+            unlockedLabel="Lock final guess"
+          />
+        </div>
       </div>
+      <DragOverlay>{activeDigit ? <GuessDigitVisual digit={activeDigit} floating /> : null}</DragOverlay>
+    </DndContext>
+  );
+}
+
+function GuessSlot({
+  index,
+  digit,
+  selected,
+  disabled,
+  onSelect,
+}: {
+  index: number;
+  digit: CodeDigit | null;
+  selected: boolean;
+  disabled: boolean;
+  onSelect: () => void;
+}) {
+  const { setNodeRef, isOver } = useDroppable({ id: `guess-slot-${index}`, data: { slotIndex: index }, disabled });
+
+  return (
+    <div
+      ref={setNodeRef}
+      onClick={onSelect}
+      onKeyDown={(event) => {
+        if (!disabled && (event.key === 'Enter' || event.key === ' ')) {
+          event.preventDefault();
+          onSelect();
+        }
+      }}
+      role="button"
+      tabIndex={disabled ? -1 : 0}
+      aria-disabled={disabled}
+      aria-label={`Code slot ${index + 1}${digit ? `, number ${digit}` : ', empty'}`}
+      aria-pressed={selected}
+      className={`code-chip flex h-14 w-14 items-center justify-center overflow-hidden rounded-2xl border font-display text-2xl text-white transition-all ${
+        isOver || selected ? 'border-cyan-300/60 ring-2 ring-cyan-300/15' : 'border-white/10'
+      } ${disabled ? 'opacity-65' : 'hover:border-white/25'}`}
+    >
+      {digit ? (
+        <DraggableGuessDigit digit={digit} sourceSlot={index} disabled={disabled} onClick={onSelect} fillSlot />
+      ) : (
+        <span className="text-gray-600">?</span>
+      )}
     </div>
   );
 }
 
-function BackspaceIcon() {
+function GuessNumberTray({
+  disabled,
+  selected,
+  onDigitClick,
+}: {
+  disabled: boolean;
+  selected: Set<CodeDigit>;
+  onDigitClick: (digit: CodeDigit) => void;
+}) {
+  const { setNodeRef, isOver } = useDroppable({ id: 'guess-number-tray', disabled });
   return (
-    <svg aria-hidden="true" viewBox="0 0 24 24" className="h-6 w-7" fill="currentColor">
-      <path d="M9.25 5.25h10.5A2.25 2.25 0 0 1 22 7.5v9a2.25 2.25 0 0 1-2.25 2.25H9.25c-.72 0-1.39-.34-1.82-.92L2.48 13.1a1.75 1.75 0 0 1 0-2.2l4.95-4.73c.43-.58 1.1-.92 1.82-.92Zm4.08 4.02a.9.9 0 0 0-1.27 1.27L13.52 12l-1.46 1.46a.9.9 0 1 0 1.27 1.27l1.46-1.46 1.46 1.46a.9.9 0 0 0 1.27-1.27L16.06 12l1.46-1.46a.9.9 0 0 0-1.27-1.27l-1.46 1.46-1.46-1.46Z" />
-    </svg>
+    <div
+      ref={setNodeRef}
+      className={`grid grid-cols-4 gap-2 rounded-xl transition-colors ${isOver ? 'bg-cyan-300/5 ring-1 ring-cyan-300/20' : ''}`}
+    >
+      {CODE_DIGITS.map((digit) => {
+        const inSlot = selected.has(digit);
+        return (
+          <div key={digit} className="min-h-12">
+            {inSlot ? (
+              <div className="flex h-12 items-center justify-center rounded-xl border border-dashed border-white/5 text-sm text-gray-700">
+                {digit}
+              </div>
+            ) : (
+              <DraggableGuessDigit
+                digit={digit}
+                sourceSlot={null}
+                disabled={disabled}
+                onClick={() => onDigitClick(digit)}
+              />
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function DraggableGuessDigit({
+  digit,
+  sourceSlot,
+  disabled,
+  onClick,
+  fillSlot = false,
+}: {
+  digit: CodeDigit;
+  sourceSlot: number | null;
+  disabled: boolean;
+  onClick?: () => void;
+  fillSlot?: boolean;
+}) {
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
+    id: `guess-digit-${digit}`,
+    data: { digit, sourceSlot },
+    disabled,
+  });
+  return (
+    <button
+      ref={setNodeRef}
+      type="button"
+      onClick={(event) => {
+        event.stopPropagation();
+        onClick?.();
+      }}
+      disabled={disabled}
+      className={`h-full w-full touch-none ${fillSlot ? 'rounded-[inherit]' : ''} ${isDragging ? 'opacity-20' : ''}`}
+      aria-label={`Number ${digit}`}
+      {...listeners}
+      {...attributes}
+    >
+      <GuessDigitVisual digit={digit} fillSlot={fillSlot} />
+    </button>
+  );
+}
+
+function GuessDigitVisual({
+  digit,
+  floating = false,
+  fillSlot = false,
+}: {
+  digit: CodeDigit;
+  floating?: boolean;
+  fillSlot?: boolean;
+}) {
+  return (
+    <span
+      className={`flex w-full items-center justify-center bg-surface-raised font-display text-white transition-colors ${
+        fillSlot
+          ? 'h-full rounded-none text-2xl hover:bg-surface-hover'
+          : `h-12 rounded-xl border border-white/10 text-xl ${
+              floating ? 'w-14 shadow-2xl ring-1 ring-cyan-300/30' : 'hover:bg-surface-hover'
+            }`
+      }`}
+    >
+      {digit}
+    </span>
   );
 }
 

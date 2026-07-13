@@ -1,6 +1,7 @@
 import { BaseRoom, logger } from '@games/server-core';
 import {
-  CLUE_TIMER_SECONDS,
+  DEFAULT_CLUE_TIMER_SECONDS,
+  MIN_REVEAL_DISPLAY_MS,
   CODE_DIGITS,
   DecryptoPhase,
   MAX_DRAWING_DATA_URL_LENGTH,
@@ -91,6 +92,7 @@ interface PersistedDecryptoRoom {
   clueTimerStartedAt?: number;
   reveal?: RevealState;
   reveals?: RevealState[];
+  revealStartedAt?: number;
   clinchedOutcome?: PublicClinchedOutcome;
   tiebreakerSubmissions?: Partial<Record<TeamId, TiebreakerSubmission>>;
   tiebreakerResult?: TiebreakerResult;
@@ -119,6 +121,9 @@ const DEFAULT_SETTINGS: DecryptoSettings = {
   maxMiscommunications: 2,
   tiebreakerVocabularyMode: 'english',
   offlineAwareness: true,
+  clueTimerSeconds: DEFAULT_CLUE_TIMER_SECONDS,
+  threePlayerMaxRounds: 5,
+  threePlayerTokenTarget: 2,
 };
 
 const EMPTY_SCORES: ScoreBoard = {
@@ -126,7 +131,8 @@ const EMPTY_SCORES: ScoreBoard = {
   blue: { intercepts: 0, miscommunications: 0 },
 };
 
-const THREE_PLAYER_MAX_ROUNDS = 5;
+const MAX_CLUE_TIMER_SECONDS = 86_400;
+const MAX_THREE_PLAYER_RULE_VALUE = 99;
 
 function cloneScores(scores: ScoreBoard): ScoreBoard {
   return {
@@ -157,6 +163,10 @@ function cloneThreePlayerConfig(config: ThreePlayerConfig | undefined): ThreePla
 
 function otherTeam(team: TeamId): TeamId {
   return team === 'red' ? 'blue' : 'red';
+}
+
+function isIntegerInRange(value: unknown, min: number, max: number): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max;
 }
 
 function createTextClue(text: string): ClueContent {
@@ -351,6 +361,7 @@ export class DecryptoRoom extends BaseRoom<DecryptoPlayer> {
   clueTimerStartedAt?: number;
   reveal?: RevealState;
   reveals: RevealState[] = [];
+  revealStartedAt?: number;
   clinchedOutcome?: PublicClinchedOutcome;
   tiebreakerSubmissions: Partial<Record<TeamId, TiebreakerSubmission>> = {};
   tiebreakerResult?: TiebreakerResult;
@@ -501,6 +512,7 @@ export class DecryptoRoom extends BaseRoom<DecryptoPlayer> {
       clueTimerStartedAt: this.clueTimerStartedAt,
       reveal: this.reveal,
       reveals: this.reveals,
+      revealStartedAt: this.revealStartedAt,
       clinchedOutcome: this.clinchedOutcome,
       tiebreakerSubmissions: this.tiebreakerSubmissions,
       tiebreakerResult: this.tiebreakerResult,
@@ -524,8 +536,9 @@ export class DecryptoRoom extends BaseRoom<DecryptoPlayer> {
 
   scheduleClueTimer(onExpire: () => void): void {
     this.clearTimer();
-    if (this.phase !== DecryptoPhase.CLUE || !this.clueTimerStartedAt) return;
-    const remainingMs = Math.max(0, this.clueTimerStartedAt + CLUE_TIMER_SECONDS * 1000 - Date.now());
+    const durationSeconds = this.settings.clueTimerSeconds;
+    if (this.phase !== DecryptoPhase.CLUE || !this.clueTimerStartedAt || durationSeconds === null) return;
+    const remainingMs = Math.max(0, this.clueTimerStartedAt + durationSeconds * 1000 - Date.now());
     this.clueTimer = setTimeout(() => {
       this.clueTimer = undefined;
       if (this.phase !== DecryptoPhase.CLUE || !this.clueTimerStartedAt) return;
@@ -566,6 +579,7 @@ export class DecryptoRoom extends BaseRoom<DecryptoPlayer> {
     this.clearTimer();
     this.reveal = undefined;
     this.reveals = [];
+    this.revealStartedAt = undefined;
     this.clinchedOutcome = undefined;
     this.tiebreakerSubmissions = {};
     this.tiebreakerResult = undefined;
@@ -666,13 +680,23 @@ export class DecryptoRoom extends BaseRoom<DecryptoPlayer> {
       if (eligibleCounts.red === 2 && eligibleCounts.blue === 1) {
         return {
           mode: 'three-player',
-          threePlayer: { encryptorTeam: 'red', interceptorTeam: 'blue', maxRounds: THREE_PLAYER_MAX_ROUNDS },
+          threePlayer: {
+            encryptorTeam: 'red',
+            interceptorTeam: 'blue',
+            maxRounds: this.settings.threePlayerMaxRounds,
+            tokenTarget: this.settings.threePlayerTokenTarget,
+          },
         };
       }
       if (eligibleCounts.blue === 2 && eligibleCounts.red === 1) {
         return {
           mode: 'three-player',
-          threePlayer: { encryptorTeam: 'blue', interceptorTeam: 'red', maxRounds: THREE_PLAYER_MAX_ROUNDS },
+          threePlayer: {
+            encryptorTeam: 'blue',
+            interceptorTeam: 'red',
+            maxRounds: this.settings.threePlayerMaxRounds,
+            tokenTarget: this.settings.threePlayerTokenTarget,
+          },
         };
       }
     }
@@ -708,6 +732,7 @@ export class DecryptoRoom extends BaseRoom<DecryptoPlayer> {
     this.releasedWords = { red: false, blue: false };
     this.reveal = undefined;
     this.reveals = [];
+    this.revealStartedAt = undefined;
     this.clinchedOutcome = undefined;
     this.tiebreakerSubmissions = {};
     this.tiebreakerResult = undefined;
@@ -778,7 +803,9 @@ export class DecryptoRoom extends BaseRoom<DecryptoPlayer> {
     turn.clueLocked = true;
     turn.clueHasLocked = true;
     turn.clueLockedAt = Date.now();
-    if (!this.clueTimerStartedAt) this.clueTimerStartedAt = turn.clueLockedAt;
+    if (this.settings.clueTimerSeconds !== null && !this.clueTimerStartedAt) {
+      this.clueTimerStartedAt = turn.clueLockedAt;
+    }
     if (this.getTransmissionTeams().every((team) => this.roundTurns?.[team]?.clueLocked)) {
       this.finishCluePhase();
     }
@@ -911,9 +938,46 @@ export class DecryptoRoom extends BaseRoom<DecryptoPlayer> {
     return { ok: true };
   }
 
-  continueFromReveal(playerId?: string): ActionResult {
+  unlockGuess(playerId: string, team: TeamId, kind: GuessKind): ActionResult {
+    if (this.phase !== DecryptoPhase.GUESS || !this.roundTurns) {
+      return { ok: false, message: 'It is not time for guesses.' };
+    }
+    const turn = this.roundTurns[team];
+    if (!turn || turn.revealed) return { ok: false, message: 'That transmission has already been revealed.' };
+    if (this.activeGuessTeam && team !== this.activeGuessTeam) {
+      return { ok: false, message: `${this.activeGuessTeam} is resolving first.` };
+    }
+    const player = this.players.get(playerId);
+    if (!player?.team) return { ok: false, message: 'Join a team before changing a guess.' };
+
+    if (kind === 'decrypt') {
+      if (player.team !== team || player.id === turn.encryptorId) {
+        return { ok: false, message: 'Only eligible transmitting teammates can unlock the decryption.' };
+      }
+      if (!turn.decryptGuess) return { ok: false, message: 'Your team has not locked a decryption.' };
+      turn.decryptGuess = undefined;
+    } else {
+      if (!this.isInterceptRequired(team) || player.team !== otherTeam(team)) {
+        return { ok: false, message: 'Only the opposing team can unlock its intercept.' };
+      }
+      if (!turn.interceptGuess) return { ok: false, message: 'Your team has not locked an intercept.' };
+      turn.interceptGuess = undefined;
+    }
+
+    this.touch();
+    return { ok: true };
+  }
+
+  continueFromReveal(playerId?: string, enforceDisplayDelay = false): ActionResult {
     if (this.phase !== DecryptoPhase.REVEAL) {
       return { ok: false, message: 'There is no revealed turn to continue from.' };
+    }
+    if (
+      enforceDisplayDelay &&
+      this.revealStartedAt !== undefined &&
+      Date.now() - this.revealStartedAt < MIN_REVEAL_DISPLAY_MS
+    ) {
+      return { ok: false, message: 'Review the transmission result before continuing.' };
     }
     if (this.reveal?.gameOver && this.reveal.winner && this.reveal.reason) {
       this.finishGame(this.reveal.winner, this.reveal.reason);
@@ -974,6 +1038,7 @@ export class DecryptoRoom extends BaseRoom<DecryptoPlayer> {
     this.clearTimer();
     this.reveal = undefined;
     this.reveals = [];
+    this.revealStartedAt = undefined;
     this.clinchedOutcome = undefined;
     this.phase = DecryptoPhase.GUESS;
     this.guessShares = [];
@@ -997,12 +1062,12 @@ export class DecryptoRoom extends BaseRoom<DecryptoPlayer> {
       codeReveal: this.getPublicCodeRevealState(),
       encryptorSwapRejections: cloneTeamNumbers(this.encryptorSwapRejections),
       ...(this.activeGuessTeam ? { activeGuessTeam: this.activeGuessTeam } : {}),
-      ...(this.clueTimerStartedAt && this.phase === DecryptoPhase.CLUE
+      ...(this.clueTimerStartedAt && this.phase === DecryptoPhase.CLUE && this.settings.clueTimerSeconds !== null
         ? {
             clueTimer: {
               startedAt: this.clueTimerStartedAt,
-              durationSeconds: CLUE_TIMER_SECONDS,
-              expiresAt: this.clueTimerStartedAt + CLUE_TIMER_SECONDS * 1000,
+              durationSeconds: this.settings.clueTimerSeconds,
+              expiresAt: this.clueTimerStartedAt + this.settings.clueTimerSeconds * 1000,
             },
           }
         : {}),
@@ -1023,13 +1088,34 @@ export class DecryptoRoom extends BaseRoom<DecryptoPlayer> {
       !!team &&
       this.phase !== DecryptoPhase.LOBBY &&
       (!this.isThreePlayerMode() || team === this.threePlayer?.encryptorTeam);
+    const lockedGuess = this.getLockedGuessFor(playerId);
     return {
       team,
       ...(showTeamWords && team ? { keywords: [...this.keywords[team]], wordsLocked: this.wordLocks[team] } : {}),
       isEncryptor,
       ...(isEncryptor && turn && this.codesRevealedAt ? { code: cloneCode(turn.code) } : {}),
       guessShares: this.getGuessSharesFor(playerId),
+      ...(lockedGuess ? { lockedGuess } : {}),
     };
+  }
+
+  private getLockedGuessFor(playerId: string): PrivateTeamState['lockedGuess'] {
+    if (this.phase !== DecryptoPhase.GUESS || !this.roundTurns) return undefined;
+    const player = this.players.get(playerId);
+    if (!player?.team) return undefined;
+    const targetTeams = this.activeGuessTeam ? [this.activeGuessTeam] : this.getTransmissionTeams();
+
+    for (const targetTeam of targetTeams) {
+      const targetTurn = this.roundTurns[targetTeam];
+      if (!targetTurn || targetTurn.revealed) continue;
+      if (player.team === targetTeam && player.id !== targetTurn.encryptorId && targetTurn.decryptGuess) {
+        return { targetTeam, kind: 'decrypt', code: cloneCode(targetTurn.decryptGuess) };
+      }
+      if (player.team === otherTeam(targetTeam) && this.isInterceptRequired(targetTeam) && targetTurn.interceptGuess) {
+        return { targetTeam, kind: 'intercept', code: cloneCode(targetTurn.interceptGuess) };
+      }
+    }
+    return undefined;
   }
 
   getTeamPlayers(team: TeamId): DecryptoPlayer[] {
@@ -1115,6 +1201,56 @@ export class DecryptoRoom extends BaseRoom<DecryptoPlayer> {
       this.settings.offlineAwareness = enabled;
       this.touch();
     }
+    return { ok: true };
+  }
+
+  setClueTimer(playerId: string, seconds: unknown): ActionResult {
+    if (playerId !== this.hostId) {
+      return { ok: false, message: 'Only the host can change the clue timer.' };
+    }
+    if (seconds !== null && !isIntegerInRange(seconds, 1, MAX_CLUE_TIMER_SECONDS)) {
+      return { ok: false, message: `Choose a timer from 1 to ${MAX_CLUE_TIMER_SECONDS} seconds, or turn it off.` };
+    }
+    const nextSeconds = seconds as number | null;
+    if (this.settings.clueTimerSeconds === nextSeconds) return { ok: true };
+
+    this.settings.clueTimerSeconds = nextSeconds;
+    if (this.phase === DecryptoPhase.CLUE && this.roundTurns) {
+      if (nextSeconds === null) {
+        this.clueTimerStartedAt = undefined;
+        this.clearTimer();
+      } else if (this.getTransmissionTeams().some((team) => this.roundTurns?.[team]?.clueLocked)) {
+        this.clueTimerStartedAt = Date.now();
+        this.clearTimer();
+      }
+    }
+    this.touch();
+    return { ok: true };
+  }
+
+  setThreePlayerRules(playerId: string, maxRounds: unknown, tokenTarget: unknown): ActionResult {
+    if (playerId !== this.hostId) {
+      return { ok: false, message: 'Only the host can change 3-player rules.' };
+    }
+    if (!this.isThreePlayerMode() || !this.threePlayer) {
+      return { ok: false, message: '3-player rules are only available during a 3-player game.' };
+    }
+    if (this.reveal?.gameOver || this.phase === DecryptoPhase.GAME_OVER) {
+      return { ok: false, message: '3-player rules are locked after the final result.' };
+    }
+    if (!isIntegerInRange(maxRounds, 1, MAX_THREE_PLAYER_RULE_VALUE)) {
+      return { ok: false, message: 'Choose a round limit from 1 to 99.' };
+    }
+    if (!isIntegerInRange(tokenTarget, 1, MAX_THREE_PLAYER_RULE_VALUE)) {
+      return { ok: false, message: 'Choose an Interceptor token target from 1 to 99.' };
+    }
+
+    this.settings.threePlayerMaxRounds = maxRounds as number;
+    this.settings.threePlayerTokenTarget = tokenTarget as number;
+    this.threePlayer.maxRounds = maxRounds as number;
+    this.threePlayer.tokenTarget = tokenTarget as number;
+    if (this.phase === DecryptoPhase.REVEAL) this.finalizeTerminalOutcomeIfReady();
+    this.touch();
     return { ok: true };
   }
 
@@ -1321,6 +1457,7 @@ export class DecryptoRoom extends BaseRoom<DecryptoPlayer> {
     this.clearTimer();
     this.reveal = undefined;
     this.reveals = [];
+    this.revealStartedAt = undefined;
     this.clinchedOutcome = undefined;
     this.phase = DecryptoPhase.CLUE;
     this.maybeRevealCodes();
@@ -1537,16 +1674,6 @@ export class DecryptoRoom extends BaseRoom<DecryptoPlayer> {
     this.revealTurn(activeTeam);
     this.finalizeTerminalOutcomeIfReady();
     if (this.phase !== DecryptoPhase.GUESS) return;
-    if (this.clinchedOutcome) {
-      this.phase = DecryptoPhase.REVEAL;
-      return;
-    }
-    const nextTeam = this.guessQueue.shift();
-    if (nextTeam) {
-      this.activeGuessTeam = nextTeam;
-      this.guessShares = [];
-      return;
-    }
     this.phase = DecryptoPhase.REVEAL;
   }
 
@@ -1587,12 +1714,13 @@ export class DecryptoRoom extends BaseRoom<DecryptoPlayer> {
     };
     this.reveal = reveal;
     this.reveals.push(reveal);
+    this.revealStartedAt = Date.now();
   }
 
   private getTerminalOutcomes(): TerminalOutcome[] {
     if (this.isThreePlayerMode() && this.threePlayer) {
       const { encryptorTeam, interceptorTeam, maxRounds } = this.threePlayer;
-      if (this.scores[interceptorTeam].intercepts >= this.settings.maxIntercepts) {
+      if (this.scores[interceptorTeam].intercepts >= this.threePlayer.tokenTarget) {
         return [{ team: interceptorTeam, reason: 'interceptions' }];
       }
       if (!this.hasUnrevealedTurnThisRound() && this.round >= maxRounds) {
@@ -1798,6 +1926,18 @@ export class DecryptoRoom extends BaseRoom<DecryptoPlayer> {
     const room = new DecryptoRoom(d.code, d.hostId);
     room.lastActivity = d.lastActivity ?? Date.now();
     room.settings = { ...room.settings, ...d.settings };
+    if (
+      room.settings.clueTimerSeconds !== null &&
+      !isIntegerInRange(room.settings.clueTimerSeconds, 1, MAX_CLUE_TIMER_SECONDS)
+    ) {
+      room.settings.clueTimerSeconds = DEFAULT_CLUE_TIMER_SECONDS;
+    }
+    if (!isIntegerInRange(room.settings.threePlayerMaxRounds, 1, MAX_THREE_PLAYER_RULE_VALUE)) {
+      room.settings.threePlayerMaxRounds = DEFAULT_SETTINGS.threePlayerMaxRounds;
+    }
+    if (!isIntegerInRange(room.settings.threePlayerTokenTarget, 1, MAX_THREE_PLAYER_RULE_VALUE)) {
+      room.settings.threePlayerTokenTarget = DEFAULT_SETTINGS.threePlayerTokenTarget;
+    }
     room.gameMode = d.gameMode === 'three-player' ? 'three-player' : 'standard';
     if (
       room.gameMode === 'three-player' &&
@@ -1807,8 +1947,15 @@ export class DecryptoRoom extends BaseRoom<DecryptoPlayer> {
       room.threePlayer = {
         encryptorTeam: d.threePlayer.encryptorTeam,
         interceptorTeam: d.threePlayer.interceptorTeam,
-        maxRounds: d.threePlayer.maxRounds ?? THREE_PLAYER_MAX_ROUNDS,
+        maxRounds: isIntegerInRange(d.threePlayer.maxRounds, 1, MAX_THREE_PLAYER_RULE_VALUE)
+          ? d.threePlayer.maxRounds
+          : room.settings.threePlayerMaxRounds,
+        tokenTarget: isIntegerInRange(d.threePlayer.tokenTarget, 1, MAX_THREE_PLAYER_RULE_VALUE)
+          ? d.threePlayer.tokenTarget
+          : room.settings.threePlayerTokenTarget,
       };
+      room.settings.threePlayerMaxRounds = room.threePlayer.maxRounds;
+      room.settings.threePlayerTokenTarget = room.threePlayer.tokenTarget;
     } else {
       room.gameMode = 'standard';
       room.threePlayer = undefined;
@@ -1856,6 +2003,7 @@ export class DecryptoRoom extends BaseRoom<DecryptoPlayer> {
     room.clueTimerStartedAt = d.clueTimerStartedAt;
     room.reveal = d.reveal ? cloneReveal(d.reveal) : undefined;
     room.reveals = (d.reveals ?? (d.reveal ? [d.reveal] : [])).map(cloneReveal);
+    room.revealStartedAt = d.revealStartedAt;
     if (
       (d.clinchedOutcome?.winner === 'red' || d.clinchedOutcome?.winner === 'blue') &&
       (d.clinchedOutcome.pendingTeam === 'red' || d.clinchedOutcome.pendingTeam === 'blue') &&

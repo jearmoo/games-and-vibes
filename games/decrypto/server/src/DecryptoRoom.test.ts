@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { DecryptoPhase, type Code, type TeamId } from '@games/decrypto-shared';
+import { DecryptoPhase, MIN_REVEAL_DISPLAY_MS, type Code, type TeamId } from '@games/decrypto-shared';
 import { DecryptoRoom } from './DecryptoRoom.js';
 import {
   assertStoredEmbeddingAssetsAvailable,
@@ -110,6 +110,9 @@ function resolveCurrentRound(room: DecryptoRoom) {
       expect(room.submitGuess(interceptor, team, 'intercept', wrongCode(code)).ok).toBe(true);
       expect(room.submitGuess(teammateFor(room, team), team, 'decrypt', code).ok).toBe(true);
       if (team === 'red') {
+        expect(room.phase).toBe(DecryptoPhase.REVEAL);
+        expect(room.reveals).toHaveLength(1);
+        expect(room.continueFromReveal().ok).toBe(true);
         expect(room.phase).toBe(DecryptoPhase.GUESS);
         expect(room.getPublicTurnState()?.activeGuessTeam).toBe('blue');
       }
@@ -149,6 +152,7 @@ function startThreePlayerWordSetup(encryptorTeam: TeamId = 'red') {
     encryptorTeam,
     interceptorTeam: otherTeam(encryptorTeam),
     maxRounds: 5,
+    tokenTarget: 2,
   });
   return room;
 }
@@ -202,6 +206,9 @@ function createInterceptionTie(room: DecryptoRoom) {
   const blueInterceptor = room.getTeamPlayers('blue')[0].id;
   expect(room.submitGuess(blueInterceptor, 'red', 'intercept', redCode).ok).toBe(true);
   expect(room.submitGuess(teammateFor(room, 'red'), 'red', 'decrypt', redCode).ok).toBe(true);
+  expect(room.phase).toBe(DecryptoPhase.REVEAL);
+  expect(room.reveals).toHaveLength(1);
+  expect(room.continueFromReveal().ok).toBe(true);
   expect(room.phase).toBe(DecryptoPhase.GUESS);
   expect(room.getPublicTurnState()?.activeGuessTeam).toBe('blue');
   expect(room.reveal?.gameOver).toBe(false);
@@ -618,18 +625,91 @@ describe('DecryptoRoom', () => {
     expect(room.getPublicTiebreakerState()).toBeNull();
   });
 
+  it('uses host-configured 3-player token and round targets', () => {
+    const tokenRoom = startThreePlayerWordSetup('red');
+    expect(tokenRoom.setThreePlayerRules('p2', 3, 1)).toEqual({
+      ok: false,
+      message: 'Only the host can change 3-player rules.',
+    });
+    expect(tokenRoom.setThreePlayerRules('p1', 3, 1).ok).toBe(true);
+    expect(tokenRoom.threePlayer).toMatchObject({ maxRounds: 3, tokenTarget: 1 });
+    lockThreePlayerWords(tokenRoom);
+    resolveThreePlayerRound(tokenRoom, { decryptCorrect: false });
+    expect(tokenRoom.reveal).toMatchObject({ gameOver: true, winner: 'blue', reason: 'interceptions' });
+
+    const roundRoom = startThreePlayerWordSetup('red');
+    expect(roundRoom.setThreePlayerRules('p1', 2, 3).ok).toBe(true);
+    lockThreePlayerWords(roundRoom);
+    resolveThreePlayerRound(roundRoom);
+    expect(roundRoom.continueFromReveal().ok).toBe(true);
+    resolveThreePlayerRound(roundRoom);
+    expect(roundRoom.reveal).toMatchObject({ gameOver: true, winner: 'red', reason: 'round-limit' });
+  });
+
+  it('applies lowered 3-player targets at the next reveal boundary', () => {
+    const room = startThreePlayerWordSetup('red');
+    lockThreePlayerWords(room);
+    resolveThreePlayerRound(room, { decryptCorrect: false });
+    expect(room.scores.blue.intercepts).toBe(1);
+    expect(room.reveal?.gameOver).toBe(false);
+    expect(room.continueFromReveal().ok).toBe(true);
+    expect(room.phase).toBe(DecryptoPhase.CLUE);
+
+    expect(room.setThreePlayerRules('p1', 5, 1).ok).toBe(true);
+    expect(room.phase).toBe(DecryptoPhase.CLUE);
+    resolveThreePlayerRound(room);
+    expect(room.reveal).toMatchObject({ gameOver: true, winner: 'blue', reason: 'interceptions' });
+    expect(room.setThreePlayerRules('p1', 6, 2)).toEqual({
+      ok: false,
+      message: '3-player rules are locked after the final result.',
+    });
+  });
+
   it('serializes and restores 3-player mode configuration', () => {
     const room = startThreePlayerWordSetup('blue');
+    expect(room.setThreePlayerRules('p1', 7, 4).ok).toBe(true);
+    expect(room.setClueTimer('p1', null).ok).toBe(true);
     lockThreePlayerWords(room);
 
     const restored = DecryptoRoom.fromJSON(room.toJSON());
 
     expect(restored.gameMode).toBe('three-player');
-    expect(restored.threePlayer).toEqual({ encryptorTeam: 'blue', interceptorTeam: 'red', maxRounds: 5 });
+    expect(restored.threePlayer).toEqual({
+      encryptorTeam: 'blue',
+      interceptorTeam: 'red',
+      maxRounds: 7,
+      tokenTarget: 4,
+    });
+    expect(restored.settings).toMatchObject({
+      clueTimerSeconds: null,
+      threePlayerMaxRounds: 7,
+      threePlayerTokenTarget: 4,
+    });
     expect(restored.roundTurns?.blue).toBeDefined();
     expect(restored.roundTurns?.red).toBeUndefined();
     expect(restored.getPrivateStateFor('p2').keywords).toHaveLength(4);
     expect(restored.getPrivateStateFor('p1').keywords).toBeUndefined();
+  });
+
+  it('applies timer and 3-player defaults when restoring an older room snapshot', () => {
+    const room = startThreePlayerWordSetup('red');
+    const snapshot = room.toJSON() as {
+      settings: Record<string, unknown>;
+      threePlayer: Record<string, unknown>;
+    };
+    delete snapshot.settings.clueTimerSeconds;
+    delete snapshot.settings.threePlayerMaxRounds;
+    delete snapshot.settings.threePlayerTokenTarget;
+    delete snapshot.threePlayer.tokenTarget;
+
+    const restored = DecryptoRoom.fromJSON(snapshot);
+
+    expect(restored.settings).toMatchObject({
+      clueTimerSeconds: 30,
+      threePlayerMaxRounds: 5,
+      threePlayerTokenTarget: 2,
+    });
+    expect(restored.threePlayer?.tokenTarget).toBe(2);
   });
 
   it('keeps offline roster members in clue-giver rotation when offline awareness is off', () => {
@@ -1084,6 +1164,55 @@ describe('DecryptoRoom', () => {
     expect(room.getPublicTurnState()?.clueTimer).toBeUndefined();
   });
 
+  it('lets the host change, restart, and disable the clue timer', () => {
+    const room = startReadyRoom();
+    const redEncryptor = room.roundTurns!.red.encryptorId;
+    expect(room.setClueTimer('p2', 45)).toEqual({
+      ok: false,
+      message: 'Only the host can change the clue timer.',
+    });
+    expect(room.setClueTimer('p1', 45).ok).toBe(true);
+    expect(room.lockClues(redEncryptor, ['sky', 'river', 'crown']).ok).toBe(true);
+    expect(room.getPublicTurnState()?.clueTimer?.durationSeconds).toBe(45);
+
+    const dateSpy = vi.spyOn(Date, 'now').mockReturnValue(25_000);
+    try {
+      expect(room.setClueTimer('p1', 12).ok).toBe(true);
+    } finally {
+      dateSpy.mockRestore();
+    }
+    expect(room.clueTimerStartedAt).toBe(25_000);
+    expect(room.getPublicTurnState()?.clueTimer).toMatchObject({
+      startedAt: 25_000,
+      durationSeconds: 12,
+      expiresAt: 37_000,
+    });
+
+    expect(room.setClueTimer('p1', null).ok).toBe(true);
+    expect(room.clueTimerStartedAt).toBeUndefined();
+    expect(room.getPublicTurnState()?.clueTimer).toBeUndefined();
+    expect(room.getPublicTurnState()?.teams.red.clueLocked).toBe(true);
+  });
+
+  it('finishes clue writing when the configured timer expires', () => {
+    vi.useFakeTimers();
+    try {
+      const room = startReadyRoom();
+      expect(room.setClueTimer('p1', 2).ok).toBe(true);
+      expect(room.lockClues(room.roundTurns!.red.encryptorId, ['sky', 'river', 'crown']).ok).toBe(true);
+      const expired = vi.fn();
+      room.scheduleClueTimer(expired);
+
+      vi.advanceTimersByTime(2_000);
+
+      expect(expired).toHaveBeenCalledOnce();
+      expect(room.phase).toBe(DecryptoPhase.GUESS);
+      expect(room.getPublicTurnState()?.clueTimer).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('accepts drawing clues when locking clue sets', () => {
     const room = startReadyRoom();
     const drawing = { kind: 'drawing', dataUrl: 'data:image/png;base64,AAAA' } as const;
@@ -1118,6 +1247,93 @@ describe('DecryptoRoom', () => {
     expect(room.scores.red.miscommunications).toBe(1);
     expect(room.reveals.find((reveal) => reveal.team === 'red')?.decryptCorrect).toBe(false);
     expect(room.reveals.find((reveal) => reveal.team === 'blue')?.decryptCorrect).toBe(true);
+  });
+
+  it('shows an intermediate result before the second transmission from round two onward', () => {
+    const room = startReadyRoom();
+    advanceToRoundTwo(room);
+    lockBothClueSets(room);
+    let now = 100_000;
+    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => now);
+
+    const redCode = room.roundTurns!.red.code;
+    expect(room.submitGuess('p3', 'red', 'intercept', wrongCode(redCode)).ok).toBe(true);
+    expect(room.submitGuess(teammateFor(room, 'red'), 'red', 'decrypt', redCode).ok).toBe(true);
+
+    expect(room.phase).toBe(DecryptoPhase.REVEAL);
+    expect(room.reveals).toHaveLength(1);
+    expect(room.reveals[0].team).toBe('red');
+    expect(room.getPublicTurnState()?.activeGuessTeam).toBe('red');
+
+    expect(room.continueFromReveal(undefined, true)).toEqual({
+      ok: false,
+      message: 'Review the transmission result before continuing.',
+    });
+    now += MIN_REVEAL_DISPLAY_MS;
+    expect(room.continueFromReveal(undefined, true).ok).toBe(true);
+    expect(room.phase).toBe(DecryptoPhase.GUESS);
+    expect(room.getPublicTurnState()?.activeGuessTeam).toBe('blue');
+
+    const blueCode = room.roundTurns!.blue.code;
+    expect(room.submitGuess('p1', 'blue', 'intercept', wrongCode(blueCode)).ok).toBe(true);
+    expect(room.submitGuess(teammateFor(room, 'blue'), 'blue', 'decrypt', blueCode).ok).toBe(true);
+    expect(room.phase).toBe(DecryptoPhase.REVEAL);
+    expect(room.reveals.map((reveal) => reveal.team)).toEqual(['red', 'blue']);
+    nowSpy.mockRestore();
+  });
+
+  it('keeps locked guesses private to eligible teammates and allows unlocking before reveal', () => {
+    const room = startReadyRoom();
+    lockBothClueSets(room);
+    const redDecoder = teammateFor(room, 'red');
+    const redEncryptor = room.roundTurns!.red.encryptorId;
+    const redCode = room.roundTurns!.red.code;
+
+    expect(room.submitGuess(redDecoder, 'red', 'decrypt', redCode).ok).toBe(true);
+    expect(room.getPrivateStateFor(redDecoder).lockedGuess).toEqual({
+      targetTeam: 'red',
+      kind: 'decrypt',
+      code: redCode,
+    });
+    expect(room.getPrivateStateFor(redEncryptor).lockedGuess).toBeUndefined();
+    expect(room.getPrivateStateFor(teammateFor(room, 'blue')).lockedGuess).toBeUndefined();
+    expect(room.unlockGuess(redEncryptor, 'red', 'decrypt')).toEqual({
+      ok: false,
+      message: 'Only eligible transmitting teammates can unlock the decryption.',
+    });
+
+    expect(room.unlockGuess(redDecoder, 'red', 'decrypt').ok).toBe(true);
+    expect(room.getPublicTurnState()?.teams.red.guesses.decryptSubmitted).toBe(false);
+    expect(room.getPrivateStateFor(redDecoder).lockedGuess).toBeUndefined();
+
+    expect(room.submitGuess(redDecoder, 'red', 'decrypt', redCode).ok).toBe(true);
+    expect(room.submitGuess(teammateFor(room, 'blue'), 'blue', 'decrypt', room.roundTurns!.blue.code).ok).toBe(true);
+    expect(room.phase).toBe(DecryptoPhase.REVEAL);
+    expect(room.unlockGuess(redDecoder, 'red', 'decrypt')).toEqual({
+      ok: false,
+      message: 'It is not time for guesses.',
+    });
+  });
+
+  it('allows only the opposing team to unlock its pending intercept', () => {
+    const room = startReadyRoom();
+    advanceToRoundTwo(room);
+    lockBothClueSets(room);
+    const redCode = room.roundTurns!.red.code;
+    const blueInterceptor = room.getTeamPlayers('blue')[0].id;
+
+    expect(room.submitGuess(blueInterceptor, 'red', 'intercept', redCode).ok).toBe(true);
+    expect(room.getPrivateStateFor(blueInterceptor).lockedGuess).toEqual({
+      targetTeam: 'red',
+      kind: 'intercept',
+      code: redCode,
+    });
+    expect(room.unlockGuess(teammateFor(room, 'red'), 'red', 'intercept')).toEqual({
+      ok: false,
+      message: 'Only the opposing team can unlock its intercept.',
+    });
+    expect(room.unlockGuess(blueInterceptor, 'red', 'intercept').ok).toBe(true);
+    expect(room.getPublicTurnState()?.teams.red.guesses.interceptSubmitted).toBe(false);
   });
 
   it('keeps posted guesses private to the posting team', () => {
@@ -1157,11 +1373,14 @@ describe('DecryptoRoom', () => {
     expect(room.submitGuess('p3', 'red', 'intercept', room.roundTurns!.red.code).ok).toBe(true);
     expect(room.submitGuess(teammateFor(room, 'red'), 'red', 'decrypt', room.roundTurns!.red.code).ok).toBe(true);
 
-    expect(room.phase).toBe(DecryptoPhase.GUESS);
-    expect(room.getPublicTurnState()?.activeGuessTeam).toBe('blue');
+    expect(room.phase).toBe(DecryptoPhase.REVEAL);
+    expect(room.reveals).toHaveLength(1);
     expect(room.reveal?.winner).toBeUndefined();
     expect(room.reveal?.gameOver).toBe(false);
     expect(room.scores.blue.intercepts).toBe(1);
+    expect(room.continueFromReveal().ok).toBe(true);
+    expect(room.phase).toBe(DecryptoPhase.GUESS);
+    expect(room.getPublicTurnState()?.activeGuessTeam).toBe('blue');
 
     expect(room.submitGuess('p1', 'blue', 'intercept', wrongCode(room.roundTurns!.blue.code)).ok).toBe(true);
     expect(room.submitGuess(teammateFor(room, 'blue'), 'blue', 'decrypt', room.roundTurns!.blue.code).ok).toBe(true);
@@ -1233,6 +1452,9 @@ describe('DecryptoRoom', () => {
     const redCode = room.roundTurns!.red.code;
     expect(room.submitGuess('p3', 'red', 'intercept', redCode).ok).toBe(true);
     expect(room.submitGuess(teammateFor(room, 'red'), 'red', 'decrypt', redCode).ok).toBe(true);
+    expect(room.phase).toBe(DecryptoPhase.REVEAL);
+    expect(room.reveals).toHaveLength(1);
+    expect(room.continueFromReveal().ok).toBe(true);
     expect(room.phase).toBe(DecryptoPhase.GUESS);
     expect(room.getPublicTurnState()?.activeGuessTeam).toBe('blue');
     expect(room.clinchedOutcome).toBeUndefined();
@@ -1261,6 +1483,9 @@ describe('DecryptoRoom', () => {
     const redCode = room.roundTurns!.red.code;
     expect(room.submitGuess('p3', 'red', 'intercept', wrongCode(redCode)).ok).toBe(true);
     expect(room.submitGuess(teammateFor(room, 'red'), 'red', 'decrypt', wrongCode(redCode)).ok).toBe(true);
+    expect(room.phase).toBe(DecryptoPhase.REVEAL);
+    expect(room.reveals).toHaveLength(1);
+    expect(room.continueFromReveal().ok).toBe(true);
     expect(room.phase).toBe(DecryptoPhase.GUESS);
     expect(room.getPublicTurnState()?.activeGuessTeam).toBe('blue');
     expect(room.clinchedOutcome).toBeUndefined();
@@ -1289,6 +1514,9 @@ describe('DecryptoRoom', () => {
     const redCode = room.roundTurns!.red.code;
     expect(room.submitGuess('p3', 'red', 'intercept', wrongCode(redCode)).ok).toBe(true);
     expect(room.submitGuess(teammateFor(room, 'red'), 'red', 'decrypt', wrongCode(redCode)).ok).toBe(true);
+    expect(room.phase).toBe(DecryptoPhase.REVEAL);
+    expect(room.reveals).toHaveLength(1);
+    expect(room.continueFromReveal().ok).toBe(true);
     expect(room.phase).toBe(DecryptoPhase.GUESS);
     expect(room.getPublicTurnState()?.activeGuessTeam).toBe('blue');
 

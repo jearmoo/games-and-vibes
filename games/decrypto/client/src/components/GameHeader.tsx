@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { DecryptoPhase } from '@games/decrypto-shared';
+import { DEFAULT_CLUE_TIMER_SECONDS, DecryptoPhase } from '@games/decrypto-shared';
 import type { TiebreakerVocabularyMode } from '@games/decrypto-shared';
 import { useGameStore } from '../store';
 import LeaveRoomButton from './LeaveRoomButton';
@@ -162,7 +162,9 @@ export default function GameHeader({
           </button>
         </div>
       </div>
-      {helpOpen && <HowToPlayPanel onClose={() => setHelpOpen(false)} />}
+      {helpOpen && (
+        <HowToPlayPanel onClose={() => setHelpOpen(false)} gameMode={room?.gameMode} threePlayer={room?.threePlayer} />
+      )}
       {settingsOpen && <GameSettingsPanel onClose={() => setSettingsOpen(false)} />}
     </div>
   );
@@ -178,6 +180,25 @@ function GameSettingsPanel({ onClose }: { onClose: () => void }) {
   const vocabularyMode = tiebreaker?.vocabularyMode ?? room?.settings.tiebreakerVocabularyMode ?? 'english';
   const vocabularySize = tiebreaker?.vocabulary?.length ?? 0;
   const vocabularyLocked = !!(tiebreaker?.submissions.red.submitted || tiebreaker?.submissions.blue.submitted);
+  const clueTimerSeconds = room ? room.settings.clueTimerSeconds : DEFAULT_CLUE_TIMER_SECONDS;
+  const clueTimerEnabled = clueTimerSeconds !== null;
+  const threePlayer = isThreePlayerMode(room?.gameMode, room?.threePlayer) ? room.threePlayer : undefined;
+  const threePlayerMaxRounds = threePlayer?.maxRounds;
+  const threePlayerTokenTarget = threePlayer?.tokenTarget;
+  const threePlayerRulesLocked = !!room?.reveal?.gameOver || room?.phase === DecryptoPhase.GAME_OVER;
+  const [timerDraft, setTimerDraft] = useState(String(clueTimerSeconds ?? DEFAULT_CLUE_TIMER_SECONDS));
+  const [roundDraft, setRoundDraft] = useState(String(threePlayer?.maxRounds ?? 5));
+  const [tokenDraft, setTokenDraft] = useState(String(threePlayer?.tokenTarget ?? 2));
+
+  useEffect(() => {
+    if (clueTimerSeconds !== null) setTimerDraft(String(clueTimerSeconds));
+  }, [clueTimerSeconds]);
+
+  useEffect(() => {
+    if (threePlayerMaxRounds === undefined || threePlayerTokenTarget === undefined) return;
+    setRoundDraft(String(threePlayerMaxRounds));
+    setTokenDraft(String(threePlayerTokenTarget));
+  }, [threePlayerMaxRounds, threePlayerTokenTarget]);
 
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;
@@ -202,6 +223,45 @@ function GameSettingsPanel({ onClose }: { onClose: () => void }) {
     useGameStore.getState().setTiebreakerVocabularyMode(nextMode);
   };
 
+  const commitTimer = () => {
+    if (!isHost || !clueTimerEnabled) return;
+    const seconds = Number(timerDraft);
+    if (!Number.isInteger(seconds) || seconds < 1 || seconds > 86_400) {
+      setTimerDraft(String(clueTimerSeconds ?? DEFAULT_CLUE_TIMER_SECONDS));
+      return;
+    }
+    useGameStore.getState().setClueTimer(seconds);
+  };
+
+  const toggleClueTimer = () => {
+    if (!isHost) return;
+    if (clueTimerEnabled) {
+      useGameStore.getState().setClueTimer(null);
+      return;
+    }
+    const seconds = Number(timerDraft);
+    useGameStore
+      .getState()
+      .setClueTimer(
+        Number.isInteger(seconds) && seconds >= 1 && seconds <= 86_400 ? seconds : DEFAULT_CLUE_TIMER_SECONDS,
+      );
+  };
+
+  const commitThreePlayerRules = () => {
+    if (!isHost || !threePlayer || threePlayerRulesLocked) return;
+    const maxRounds = Number(roundDraft);
+    const tokenTarget = Number(tokenDraft);
+    if (!Number.isInteger(maxRounds) || maxRounds < 1 || maxRounds > 99) {
+      setRoundDraft(String(threePlayer.maxRounds));
+      return;
+    }
+    if (!Number.isInteger(tokenTarget) || tokenTarget < 1 || tokenTarget > 99) {
+      setTokenDraft(String(threePlayer.tokenTarget));
+      return;
+    }
+    useGameStore.getState().setThreePlayerRules({ maxRounds, tokenTarget });
+  };
+
   return createPortal(
     <div
       className="fixed inset-0 z-[120] flex items-center justify-center p-4"
@@ -212,7 +272,7 @@ function GameSettingsPanel({ onClose }: { onClose: () => void }) {
     >
       <div className="absolute inset-0 bg-black/65 backdrop-blur-md" />
       <div
-        className="relative w-full max-w-md rounded-2xl border border-white/10 bg-surface/95 p-5 shadow-[0_24px_90px_rgba(0,0,0,0.55)] animate-fade-in"
+        className="relative max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto rounded-2xl border border-white/10 bg-surface/95 p-5 shadow-[0_24px_90px_rgba(0,0,0,0.55)] animate-fade-in"
         onClick={(event) => event.stopPropagation()}
       >
         <div className="mb-4 flex items-start justify-between gap-3">
@@ -264,6 +324,108 @@ function GameSettingsPanel({ onClose }: { onClose: () => void }) {
               </button>
             </div>
           </div>
+
+          <div className="rounded-2xl border border-white/10 bg-black/20 p-4">
+            <div className="flex items-center justify-between gap-4">
+              <div className="min-w-0">
+                <div className="text-xs uppercase tracking-widest text-gray-300">Clue lock timer</div>
+                <div className="mt-1 text-xs leading-relaxed text-gray-500">
+                  {clueTimerEnabled
+                    ? `${clueTimerSeconds} seconds after the first clue-giver locks.`
+                    : 'Off. Both clue-givers must lock manually.'}
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={clueTimerEnabled}
+                disabled={!isHost}
+                onClick={toggleClueTimer}
+                className={`relative h-8 w-14 shrink-0 rounded-full border transition-all active:scale-[0.97] ${
+                  clueTimerEnabled
+                    ? 'border-amber-300/40 bg-amber-400/20 shadow-[0_0_18px_rgba(251,191,36,0.14)]'
+                    : 'border-white/10 bg-surface-raised'
+                } ${isHost ? 'cursor-pointer hover:bg-surface-hover' : 'cursor-not-allowed opacity-60'}`}
+              >
+                <span
+                  className={`absolute left-px top-px h-7 w-7 rounded-full transition-transform duration-200 ${
+                    clueTimerEnabled ? 'translate-x-6 bg-amber-200' : 'translate-x-0 bg-gray-500'
+                  }`}
+                />
+              </button>
+            </div>
+            <div className={`mt-3 flex items-center gap-2 ${clueTimerEnabled ? '' : 'opacity-40'}`}>
+              <input
+                type="number"
+                min={1}
+                max={86_400}
+                step={1}
+                inputMode="numeric"
+                value={timerDraft}
+                disabled={!isHost || !clueTimerEnabled}
+                onChange={(event) => setTimerDraft(event.target.value)}
+                onBlur={commitTimer}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') event.currentTarget.blur();
+                }}
+                className="game-input min-w-0 flex-1 rounded-xl px-3 py-2 text-base text-white disabled:cursor-not-allowed"
+                aria-label="Clue timer seconds"
+              />
+              <span className="shrink-0 text-xs uppercase tracking-widest text-gray-500">seconds</span>
+            </div>
+          </div>
+
+          {threePlayer && (
+            <div className="rounded-2xl border border-white/10 bg-black/20 p-4">
+              <div className="mb-3">
+                <div className="text-xs uppercase tracking-widest text-gray-300">3-player rules</div>
+                <div className="mt-1 text-xs leading-relaxed text-gray-500">
+                  Set the Encryptor survival limit and combined Interceptor token target.
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <label className="min-w-0 text-[10px] uppercase tracking-widest text-gray-500">
+                  Rounds
+                  <input
+                    type="number"
+                    min={1}
+                    max={99}
+                    step={1}
+                    inputMode="numeric"
+                    value={roundDraft}
+                    disabled={!isHost || threePlayerRulesLocked}
+                    onChange={(event) => setRoundDraft(event.target.value)}
+                    onBlur={commitThreePlayerRules}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') event.currentTarget.blur();
+                    }}
+                    className="game-input mt-1 w-full rounded-xl px-3 py-2 text-base text-white disabled:cursor-not-allowed disabled:opacity-50"
+                  />
+                </label>
+                <label className="min-w-0 text-[10px] uppercase tracking-widest text-gray-500">
+                  Tokens
+                  <input
+                    type="number"
+                    min={1}
+                    max={99}
+                    step={1}
+                    inputMode="numeric"
+                    value={tokenDraft}
+                    disabled={!isHost || threePlayerRulesLocked}
+                    onChange={(event) => setTokenDraft(event.target.value)}
+                    onBlur={commitThreePlayerRules}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') event.currentTarget.blur();
+                    }}
+                    className="game-input mt-1 w-full rounded-xl px-3 py-2 text-base text-white disabled:cursor-not-allowed disabled:opacity-50"
+                  />
+                </label>
+              </div>
+              {threePlayerRulesLocked && (
+                <div className="mt-3 text-[11px] text-gray-500">Locked after the final result is reached.</div>
+              )}
+            </div>
+          )}
 
           {showTiebreakerSettings && (
             <div className="rounded-2xl border border-white/10 bg-black/20 p-4">

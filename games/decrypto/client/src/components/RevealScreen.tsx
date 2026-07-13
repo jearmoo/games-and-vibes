@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ConfirmModal } from '@games/client-core';
 import type {
   DecryptoGameMode,
@@ -7,6 +7,7 @@ import type {
   TeamId,
   ThreePlayerConfig,
 } from '@games/decrypto-shared';
+import { MIN_REVEAL_DISPLAY_MS } from '@games/decrypto-shared';
 import { useGameStore } from '../store';
 import {
   ClueBank,
@@ -29,13 +30,22 @@ export default function RevealScreen() {
   const privateState = useGameStore((s) => s.privateState);
   const playerId = useGameStore((s) => s.playerId);
   const reveals = room?.reveals ?? [];
+  const latestReveal = reveals.at(-1);
   const clinchedOutcome = room?.clinchedOutcome;
   const [continuing, setContinuing] = useState(false);
   const [takingWin, setTakingWin] = useState(false);
+  const [actionsReady, setActionsReady] = useState(false);
   const [confirmKickId, setConfirmKickId] = useState<string | null>(null);
   const terminalReveal = reveals.some((reveal) => reveal.gameOver);
+  const revealKey = reveals.map((reveal) => `${reveal.round}:${reveal.team}`).join('|');
 
-  if (!room || reveals.length === 0) {
+  useEffect(() => {
+    setActionsReady(false);
+    const timeout = window.setTimeout(() => setActionsReady(true), MIN_REVEAL_DISPLAY_MS);
+    return () => window.clearTimeout(timeout);
+  }, [revealKey]);
+
+  if (!room || !latestReveal) {
     return (
       <div className="h-full flex items-center justify-center text-gray-500 font-display tracking-wider">
         Loading reveal...
@@ -44,14 +54,14 @@ export default function RevealScreen() {
   }
 
   const handleContinue = () => {
-    if (continuing || takingWin) return;
+    if (!actionsReady || continuing || takingWin) return;
     setContinuing(true);
     useGameStore.getState().continueGame();
     setTimeout(() => setContinuing(false), 5000);
   };
 
   const handleTakeWin = () => {
-    if (continuing || takingWin) return;
+    if (!actionsReady || continuing || takingWin) return;
     setTakingWin(true);
     useGameStore.getState().takeWin();
     setTimeout(() => setTakingWin(false), 5000);
@@ -82,16 +92,12 @@ export default function RevealScreen() {
 
           {clinchedOutcome && <ClinchedWinPanel outcome={clinchedOutcome} />}
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            {reveals.map((reveal) => (
-              <RevealCard
-                key={`${reveal.round}-${reveal.team}`}
-                reveal={reveal}
-                gameMode={room.gameMode}
-                threePlayer={room.threePlayer}
-              />
-            ))}
-          </div>
+          <RevealCard
+            key={`${latestReveal.round}-${latestReveal.team}`}
+            reveal={latestReveal}
+            gameMode={room.gameMode}
+            threePlayer={room.threePlayer}
+          />
 
           <ClueBank
             myTeam={privateState?.team}
@@ -116,13 +122,14 @@ export default function RevealScreen() {
                 myTeam={privateState?.team}
                 continuing={continuing}
                 takingWin={takingWin}
+                actionsReady={actionsReady}
                 onContinue={handleContinue}
                 onTakeWin={handleTakeWin}
               />
             ) : (
               <button
                 onClick={handleContinue}
-                disabled={continuing}
+                disabled={!actionsReady || continuing}
                 className="btn-decrypto w-full py-4 rounded-2xl text-white font-display text-lg tracking-wider active:scale-[0.97] transition-all disabled:opacity-50"
               >
                 {continuing ? 'Continuing...' : terminalReveal ? 'View Final Result' : 'Continue'}
@@ -171,6 +178,7 @@ function ClinchedActionBar({
   myTeam,
   continuing,
   takingWin,
+  actionsReady,
   onContinue,
   onTakeWin,
 }: {
@@ -178,6 +186,7 @@ function ClinchedActionBar({
   myTeam?: TeamId;
   continuing: boolean;
   takingWin: boolean;
+  actionsReady: boolean;
   onContinue: () => void;
   onTakeWin: () => void;
 }) {
@@ -196,7 +205,7 @@ function ClinchedActionBar({
       <button
         type="button"
         onClick={onContinue}
-        disabled={continuing || takingWin}
+        disabled={!actionsReady || continuing || takingWin}
         className="rounded-2xl border border-white/10 bg-surface-raised py-4 font-display text-sm tracking-wider text-gray-200 transition-all hover:bg-surface-hover active:scale-[0.97] disabled:opacity-50 sm:text-base"
       >
         {continuing ? 'Starting...' : 'Play for Fun'}
@@ -204,7 +213,7 @@ function ClinchedActionBar({
       <button
         type="button"
         onClick={onTakeWin}
-        disabled={continuing || takingWin}
+        disabled={!actionsReady || continuing || takingWin}
         className="btn-decrypto rounded-2xl py-4 font-display text-sm tracking-wider text-white transition-all active:scale-[0.97] disabled:opacity-50 sm:text-base"
       >
         {takingWin ? 'Ending...' : 'Take Win'}
