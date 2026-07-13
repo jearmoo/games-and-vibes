@@ -12,12 +12,15 @@ import {
   type ReleaseWordsPayload,
   type RequestEncryptorSwapPayload,
   type SetOfflineAwarenessPayload,
+  type SetClueTimerPayload,
+  type SetThreePlayerRulesPayload,
   type SetWordLockPayload,
   type SetTiebreakerVocabularyModePayload,
   type SubmitCluesPayload,
   type SubmitGuessPayload,
   type SubmitTiebreakerPayload,
   type TeamId,
+  type UnlockGuessPayload,
 } from '@games/decrypto-shared';
 import type { DecryptoRoom } from '../DecryptoRoom.js';
 
@@ -136,6 +139,33 @@ export function registerGameHandlers(ctx: SocketContext<DecryptoRoom>) {
     const room = rooms.getRoomForPlayer(playerId);
     if (!room) return;
     const result = room.setOfflineAwareness(playerId, payload?.enabled);
+    if (!result.ok) {
+      socket.emit('room:error', { message: result.message });
+      return;
+    }
+    emitGameState(room, io);
+  });
+
+  socket.on(DecryptoEvent.SetClueTimer, (payload: SetClueTimerPayload) => {
+    const playerId = ctx.getPlayerId();
+    if (!playerId) return;
+    const room = rooms.getRoomForPlayer(playerId);
+    if (!room) return;
+    const result = room.setClueTimer(playerId, payload?.seconds);
+    if (!result.ok) {
+      socket.emit('room:error', { message: result.message });
+      return;
+    }
+    emitGameState(room, io);
+    scheduleClueTimer(room, io);
+  });
+
+  socket.on(DecryptoEvent.SetThreePlayerRules, (payload: SetThreePlayerRulesPayload) => {
+    const playerId = ctx.getPlayerId();
+    if (!playerId) return;
+    const room = rooms.getRoomForPlayer(playerId);
+    if (!room) return;
+    const result = room.setThreePlayerRules(playerId, payload?.maxRounds, payload?.tokenTarget);
     if (!result.ok) {
       socket.emit('room:error', { message: result.message });
       return;
@@ -280,6 +310,23 @@ export function registerGameHandlers(ctx: SocketContext<DecryptoRoom>) {
     emitGameState(room, io);
   });
 
+  socket.on(DecryptoEvent.UnlockGuess, (payload: UnlockGuessPayload) => {
+    const playerId = ctx.getPlayerId();
+    if (!playerId) return;
+    const room = rooms.getRoomForPlayer(playerId);
+    if (!room) return;
+    if (!GUESS_KINDS.includes(payload?.kind) || !TEAMS.includes(payload?.team)) {
+      socket.emit('room:error', { message: 'Choose a valid locked guess.' });
+      return;
+    }
+    const result = room.unlockGuess(playerId, payload.team, payload.kind);
+    if (!result.ok) {
+      socket.emit('room:error', { message: result.message });
+      return;
+    }
+    emitGameState(room, io);
+  });
+
   socket.on(DecryptoEvent.SubmitTiebreaker, (payload: SubmitTiebreakerPayload) => {
     const playerId = ctx.getPlayerId();
     if (!playerId) return;
@@ -355,7 +402,7 @@ export function registerGameHandlers(ctx: SocketContext<DecryptoRoom>) {
     if (!playerId) return;
     const room = rooms.getRoomForPlayer(playerId);
     if (!room) return;
-    const result = room.continueFromReveal(playerId);
+    const result = room.continueFromReveal(playerId, true);
     if (!result.ok) {
       socket.emit('room:error', { message: result.message });
       return;

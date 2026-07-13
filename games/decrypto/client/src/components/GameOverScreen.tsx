@@ -58,7 +58,7 @@ export default function GameOverScreen() {
   const winningTeam = isTeamWinner(winner) ? winner : undefined;
   const winnerStyle = winningTeam ? TEAM_STYLES[winningTeam] : undefined;
   const winningPlayers = winningTeam ? room.players.filter((player) => player.team === winningTeam) : [];
-  const reason = getReasonText(winner, finalState.reason, room.settings, finalState.tiebreaker);
+  const reason = getReasonText(winner, finalState.reason, room.settings, finalState.tiebreaker, finalState.threePlayer);
   const showTiebreakerRepeat =
     winner === 'tie' &&
     finalState.reason === 'tie' &&
@@ -284,6 +284,7 @@ function getReasonText(
   reason: GameEndReason | undefined,
   settings: { maxIntercepts: number; maxMiscommunications: number },
   tiebreaker?: TiebreakerResult,
+  threePlayer?: ThreePlayerConfig,
 ) {
   if (winner === 'tie' || reason === 'tie') {
     return 'The keyword tiebreaker was close enough to call the game a tie.';
@@ -292,13 +293,14 @@ function getReasonText(
   const winnerStyle = TEAM_STYLES[winner];
   const losingStyle = TEAM_STYLES[otherTeam(winner)];
   if (reason === 'interceptions') {
+    if (threePlayer) return `${winnerStyle.label} collected ${threePlayer.tokenTarget} Interceptor tokens.`;
     return `${winnerStyle.label} intercepted ${settings.maxIntercepts} transmissions.`;
   }
   if (reason === 'miscommunications') {
     return `${losingStyle.label} recorded ${settings.maxMiscommunications} miscommunications.`;
   }
   if (reason === 'round-limit') {
-    return `${winnerStyle.label} survived all 5 rounds.`;
+    return `${winnerStyle.label} survived all ${threePlayer?.maxRounds ?? 5} rounds.`;
   }
   if (reason === 'tiebreaker-exact' && tiebreaker) {
     const winnerResult = tiebreaker.results[winner];
