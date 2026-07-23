@@ -53,6 +53,9 @@ export default function RevealScreen() {
     );
   }
 
+  const visibleReveals =
+    latestReveal.round === 1 && !isThreePlayerMode(room.gameMode, room.threePlayer) ? reveals : [latestReveal];
+
   const handleContinue = () => {
     if (!actionsReady || continuing || takingWin) return;
     setContinuing(true);
@@ -92,12 +95,16 @@ export default function RevealScreen() {
 
           {clinchedOutcome && <ClinchedWinPanel outcome={clinchedOutcome} />}
 
-          <RevealCard
-            key={`${latestReveal.round}-${latestReveal.team}`}
-            reveal={latestReveal}
-            gameMode={room.gameMode}
-            threePlayer={room.threePlayer}
-          />
+          <div className={visibleReveals.length > 1 ? 'grid grid-cols-1 gap-4 lg:grid-cols-2' : ''}>
+            {visibleReveals.map((reveal) => (
+              <RevealCard
+                key={`${reveal.round}-${reveal.team}`}
+                reveal={reveal}
+                gameMode={room.gameMode}
+                threePlayer={room.threePlayer}
+              />
+            ))}
+          </div>
 
           <ClueBank
             myTeam={privateState?.team}
