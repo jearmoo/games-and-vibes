@@ -1,7 +1,7 @@
-node_modules
-dist
-*.tmp
-.env
-data
-!games/castlefall/server/data
+**/node_modules
+**/dist
+**/*.tmp
+**/.env
+**/data
+!games/yip-yap/server/data
 .git

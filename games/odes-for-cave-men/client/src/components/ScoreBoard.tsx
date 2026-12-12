@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ConfirmModal } from '@games/client-core';
 import { useGameStore, useMyPlayer, useTeamPlayers, useTeamName } from '../store';
 import { socket } from '../socket';
+import { leaveRoom } from '../leaveRoom';
 import { HelpButton } from './HelpModal';
 import HistoryPanel from './HistoryPanel';
 
@@ -12,18 +13,21 @@ export default function ScoreBoard() {
   const phase = useGameStore((s) => s.phase);
   const playingTeam = useGameStore((s) => s.playingTeam);
   const roundHistory = useGameStore((s) => s.roundHistory);
+  const teamNames = useGameStore((s) => s.teamNames);
+  const cluerId = useGameStore((s) => s.cluerId);
   const me = useMyPlayer();
   const [showHistory, setShowHistory] = useState(false);
   const [showRoster, setShowRoster] = useState(false);
+  const [confirmLeave, setConfirmLeave] = useState(false);
 
   const teamColor = me?.team === 'A' ? 'text-amber-400' : me?.team === 'B' ? 'text-emerald-400' : 'text-gray-400';
+  const iAmCluer = !!me && me.id === cluerId && (phase === 'READY' || phase === 'PLAYING');
 
-  const centerText =
-    phase === 'PLAYING' || phase === 'READY' || phase === 'REVIEW'
-      ? `Team ${playingTeam}`
-      : settings.rounds !== null
-        ? `R${round}/${settings.rounds}`
-        : `R${round}`;
+  const centerText = settings.rounds !== null ? `R${round}/${settings.rounds}` : `R${round}`;
+  // The team taking its turn is underlined in the score bar
+  const turnPhase = phase === 'PLAYING' || phase === 'READY' || phase === 'REVIEW';
+  const underline = (team: 'A' | 'B') =>
+    turnPhase && playingTeam === team ? 'underline decoration-2 underline-offset-4' : '';
 
   return (
     <div className="bg-surface-card border-b border-white/5">
@@ -31,6 +35,20 @@ export default function ScoreBoard() {
       <div className="relative flex items-center justify-center gap-2 px-12 py-2 text-[10px] border-b border-white/[0.03]">
         {/* Left button group */}
         <div className="absolute left-3 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
+          {phase !== 'GAME_OVER' && (
+            <button
+              onClick={() => setConfirmLeave(true)}
+              className="w-7 h-7 flex items-center justify-center rounded-lg text-gray-400 hover:text-red-400 hover:bg-white/5 transition-colors"
+              title="Leave game"
+              aria-label="Leave game"
+            >
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3" />
+                <polyline points="10,8 6,12 10,16" />
+                <line x1="6" y1="12" x2="16" y2="12" />
+              </svg>
+            </button>
+          )}
           {roundHistory.length > 0 && (
             <button
               onClick={() => setShowHistory(true)}
@@ -51,11 +69,11 @@ export default function ScoreBoard() {
           onClick={() => setShowRoster(!showRoster)}
           aria-label={showRoster ? 'Hide player roster' : 'Show player roster'}
           aria-expanded={showRoster}
-          className="flex items-center gap-1"
+          className="flex items-center gap-1 min-w-0"
         >
-          <span className={`font-semibold ${teamColor}`}>{me?.name}</span>
+          <span className={`font-semibold truncate ${teamColor}`}>{me?.name}</span>
           {me?.team && <span className="text-gray-600">&middot;</span>}
-          {me?.team && <span className={teamColor}>Team {me.team}</span>}
+          {me?.team && <span className={`truncate ${teamColor}`}>{teamNames[me.team]}</span>}
           <svg
             className={`w-2.5 h-2.5 text-gray-600 transition-transform ${showRoster ? 'rotate-180' : ''}`}
             fill="currentColor"
@@ -78,17 +96,39 @@ export default function ScoreBoard() {
       {showRoster && <TeamRoster />}
 
       {/* Score bar */}
-      <div className="flex items-center justify-between px-4 py-2">
-        <div className="flex items-center gap-2">
-          <div className="w-2.5 h-2.5 rounded-full bg-amber-500 shadow-[0_0_8px_rgba(217,119,6,0.5)]" />
-          <span className="text-amber-400 font-display text-sm tracking-wider">A: {scores.A}</span>
+      <div className="flex items-center justify-between gap-2 px-4 py-2">
+        <div className="flex items-center gap-2 min-w-0 flex-1">
+          <div className="w-2.5 h-2.5 shrink-0 rounded-full bg-amber-500 shadow-[0_0_8px_rgba(217,119,6,0.5)]" />
+          <span className={`text-amber-400 font-display text-sm tracking-wider truncate ${underline('A')}`}>
+            {teamNames.A}
+          </span>
+          <span className="text-amber-400 font-display text-sm tracking-wider">{scores.A}</span>
         </div>
-        <div className="text-gray-600 text-[10px] tracking-[0.2em] uppercase font-medium">{centerText}</div>
-        <div className="flex items-center gap-2">
-          <span className="text-emerald-400 font-display text-sm tracking-wider">B: {scores.B}</span>
-          <div className="w-2.5 h-2.5 rounded-full bg-emerald-500 shadow-[0_0_8px_rgba(5,150,105,0.5)]" />
+        <div className="shrink-0 text-gray-600 text-[10px] tracking-[0.2em] uppercase font-medium">{centerText}</div>
+        <div className="flex items-center justify-end gap-2 min-w-0 flex-1">
+          <span className="text-emerald-400 font-display text-sm tracking-wider">{scores.B}</span>
+          <span className={`text-emerald-400 font-display text-sm tracking-wider truncate ${underline('B')}`}>
+            {teamNames.B}
+          </span>
+          <div className="w-2.5 h-2.5 shrink-0 rounded-full bg-emerald-500 shadow-[0_0_8px_rgba(5,150,105,0.5)]" />
         </div>
       </div>
+
+      {confirmLeave && (
+        <ConfirmModal
+          destructive
+          title="Leave the game?"
+          message={
+            iAmCluer
+              ? 'You are the cluer, so your team gets a new cluer or your turn ends. You can rejoin with the room code.'
+              : 'You will be taken off your team. You can rejoin with the room code.'
+          }
+          confirmLabel="Leave"
+          cancelLabel="Stay"
+          onConfirm={leaveRoom}
+          onCancel={() => setConfirmLeave(false)}
+        />
+      )}
 
       {showHistory && <HistoryPanel onClose={() => setShowHistory(false)} />}
     </div>
@@ -156,7 +196,7 @@ function RosterColumn({
           message="They'll be removed from the room."
           confirmLabel="Kick"
           cancelLabel="Cancel"
-          confirmClass="btn-team-b"
+          destructive
           onConfirm={() => {
             socket.emit('player:kick', { targetId: confirmKickId });
             setConfirmKickId(null);

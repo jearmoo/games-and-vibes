@@ -3,7 +3,6 @@ import { SocketContext } from './socketContext.js';
 import { BaseRoom } from './BaseRoom.js';
 import { logger } from './logger.js';
 import { randomUUID } from 'crypto';
-import type { BasePlayer } from './types.js';
 
 export interface LobbyCallbacks<T extends BaseRoom> {
   /** Build full game state for reconnecting player. Return null if no game in progress. */
@@ -14,7 +13,7 @@ export interface LobbyCallbacks<T extends BaseRoom> {
   onPlayerSocketJoin?: (room: T, playerId: string, socket: Socket) => void;
   /** Called when a new player joins an active game. If not provided, mid-game joins are rejected. */
   onMidGameJoin?: (room: T, playerId: string, io: SocketContext<T>['io']) => void;
-  /** Called after a player is kicked by the host. Use for game-specific role reassignment. */
+  /** Called after a player is kicked by the host or leaves with room:leave. Use for game-specific role reassignment. */
   onPlayerKicked?: (room: T, playerId: string, io: SocketContext<T>['io']) => void;
   /** Called after lobby host ownership is manually transferred. */
   onHostTransferred?: (room: T, oldHostId: string, newHostId: string, io: SocketContext<T>['io']) => void;
@@ -26,8 +25,15 @@ function validatePlayerName(name: unknown): string | null {
   return trimmed || null;
 }
 
-function canReconnectPlayer(player: BasePlayer): boolean {
-  return !player.removed || player.removedReason !== 'kicked';
+/**
+ * A joiner takes host when the current host is gone or offline. Disconnect only hands host to someone connected, so a
+ * room where nobody was connected (every room after a server restart) would otherwise never get a usable host.
+ */
+function claimHostIfOffline({ io, room, playerId }: { io: SocketContext['io']; room: BaseRoom; playerId: string }) {
+  if (room.getPlayer(room.hostId)?.connected) return;
+  room.handOffHost(playerId);
+  io.to(room.code).emit('room:host-updated', { hostId: playerId });
+  logger.info('room', 'Host claimed by joiner (previous host offline)', { room: room.code, playerId });
 }
 
 function validateCustomRoomCode(roomCode: unknown): string | null {
@@ -36,6 +42,10 @@ function validateCustomRoomCode(roomCode: unknown): string | null {
   const normalized = roomCode.trim().toUpperCase();
   return /^[A-Z0-9]{4}$/.test(normalized) ? normalized : null;
 }
+
+export const NAME_TAKEN_MESSAGE = 'That name is taken in this room. Pick another name.';
+export const KICKED_REJOIN_MESSAGE =
+  'The host removed you from this game. You can rejoin once the room is back in the lobby.';
 
 export function registerLobbyHandlers<T extends BaseRoom>(ctx: SocketContext<T>, callbacks: LobbyCallbacks<T>) {
   const { io, socket, rooms, metrics } = ctx;
@@ -82,17 +92,31 @@ export function registerLobbyHandlers<T extends BaseRoom>(ctx: SocketContext<T>,
         return;
       }
 
-      // 1. Reconnection — match by sessionId first, then by name
+      // 1. Reconnection: match by sessionId first, then by name. A name only claims a seat whose player is offline.
       const existingBySession = sessionId ? room.getPlayer(sessionId) : undefined;
-      const existingByName = room.getPlayerByName(validName);
-      const reconnectableBySession =
-        existingBySession && canReconnectPlayer(existingBySession) ? existingBySession : undefined;
-      const reconnectableByName = existingByName && canReconnectPlayer(existingByName) ? existingByName : undefined;
-      const existing = reconnectableBySession || reconnectableByName;
+      const existing = existingBySession ?? room.getPlayerByName(validName);
+      if (existing && room.isKicked(existing.id)) {
+        logger.warn('room', 'Join rejected: kicked this game', { room: room.code, player: validName });
+        socket.emit('room:error', { message: KICKED_REJOIN_MESSAGE });
+        return;
+      }
+      if (existing && !existingBySession && existing.connected && existing.socketId !== socket.id) {
+        logger.warn('room', 'Join rejected: name taken', { room: room.code, player: validName });
+        socket.emit('room:error', { message: NAME_TAKEN_MESSAGE });
+        return;
+      }
 
       if (existing) {
-        // Force-disconnect old socket to prevent stale actions
+        // Take the seat before dropping the old socket: its disconnect runs synchronously and must see itself as stale
         const oldSocketId = existing.socketId;
+        const wasDisconnected = !existing.connected;
+        const wasRemoved = existing.removed;
+        existing.connected = true;
+        existing.socketId = socket.id;
+        existing.disconnectedAt = undefined;
+        existing.removed = false;
+        existing.removedReason = undefined;
+        room.touch();
         if (oldSocketId && oldSocketId !== socket.id) {
           const oldSocket = io.sockets.sockets.get(oldSocketId);
           if (oldSocket) {
@@ -100,14 +124,16 @@ export function registerLobbyHandlers<T extends BaseRoom>(ctx: SocketContext<T>,
             oldSocket.disconnect(true);
           }
         }
-
-        const wasDisconnected = !existing.connected;
-        existing.connected = true;
-        existing.socketId = socket.id;
-        existing.disconnectedAt = undefined;
-        existing.removed = false;
-        existing.removedReason = undefined;
-        room.touch();
+        // The original host coming back after going offline gets host back from the interim host
+        if (room.reclaimHost(existing.id)) {
+          io.to(room.code).emit('room:host-updated', { hostId: existing.id });
+          logger.info('room', 'Host handed back to original host', { room: room.code, playerId: existing.id });
+        }
+        // A departed player coming back does not outrank anyone still at the table for host
+        const connectedOther = wasRemoved
+          ? room.getActivePlayers().find((p) => p.connected && p.id !== existing.id)
+          : undefined;
+        claimHostIfOffline({ io, room, playerId: connectedOther?.id ?? existing.id });
         ctx.setPlayerId(existing.id);
         rooms.trackPlayer(existing.id, room.code);
         socket.join(room.code);
@@ -143,6 +169,7 @@ export function registerLobbyHandlers<T extends BaseRoom>(ctx: SocketContext<T>,
         const playerId = randomUUID();
         ctx.setPlayerId(playerId);
         room.addPlayer(playerId, validName, socket.id);
+        claimHostIfOffline({ io, room, playerId });
         rooms.trackPlayer(playerId, room.code);
         socket.join(room.code);
         callbacks.onPlayerSocketJoin?.(room, playerId, socket);
@@ -163,6 +190,7 @@ export function registerLobbyHandlers<T extends BaseRoom>(ctx: SocketContext<T>,
       const playerId = randomUUID();
       ctx.setPlayerId(playerId);
       room.addPlayer(playerId, validName, socket.id);
+      claimHostIfOffline({ io, room, playerId });
       rooms.trackPlayer(playerId, room.code);
       socket.join(room.code);
       const playerDTO = room.playerDTOs().find((p) => p.id === playerId);
@@ -226,7 +254,7 @@ export function registerLobbyHandlers<T extends BaseRoom>(ctx: SocketContext<T>,
     if (!target || target.removed) return;
 
     const oldHostId = playerId;
-    room.hostId = target.id;
+    room.transferHostTo(target.id);
     room.touch();
     io.to(room.code).emit('room:host-updated', { hostId: target.id, room: room.toDTO() });
     callbacks.onHostTransferred?.(room, oldHostId, target.id, io);

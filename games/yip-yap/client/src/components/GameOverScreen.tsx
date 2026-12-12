@@ -1,176 +1,198 @@
 import { useState } from 'react';
-import { useGameStore } from '../store';
-import type { TeamId } from '@games/yip-yap-shared';
+import { motion } from 'motion/react';
+import { ConfirmModal, fadeInMotion } from '@games/client-core';
+import { YipYapEvent, readyMajority, type FullReveal, type TeamId } from '@games/yip-yap-shared';
+import { useAction, useGameStore, useIsHost, useOnline } from '../store';
+import BottomBar from './BottomBar';
+import LeaveGameButton from './LeaveGameButton';
+
+const label = 'text-gray-400 text-[10px] tracking-[0.3em] uppercase';
+
+function signed(points: number): string {
+  return points > 0 ? `+${points}` : `${points}`;
+}
+
+function headline(reveal: FullReveal, nameOf: (id: string) => string): { title: string; detail: string } {
+  const rightClap = reveal.claps.find((c) => c.right);
+  if (reveal.outcome === 'all-out' || !rightClap || !reveal.clapperTeam) {
+    return { title: 'Everyone clapped wrong', detail: 'Nobody found their team this round.' };
+  }
+  const clapperWord = reveal.teamWords[reveal.clapperTeam].toUpperCase();
+  const guessingWord = reveal.teamWords[reveal.clapperTeam === 1 ? 2 : 1].toUpperCase();
+  const clapper = nameOf(rightClap.clapperId);
+  if (reveal.outcome === 'word-stolen') {
+    return {
+      title: `${guessingWord} team stole the word`,
+      detail: `${clapper} clapped right, then ${guessingWord} team named ${clapperWord}.`,
+    };
+  }
+  return {
+    title: `${clapperWord} team kept their word`,
+    detail: reveal.guessedWord
+      ? `${clapper} clapped right. ${guessingWord} team guessed ${reveal.guessedWord.toUpperCase()}.`
+      : `${clapper} clapped right. ${guessingWord} team ran out of time.`,
+  };
+}
 
 export default function GameOverScreen() {
   const reveal = useGameStore((s) => s.reveal);
   const myId = useGameStore((s) => s.playerId);
-  const [restarting, setRestarting] = useState(false);
-  const [wordsRevealed, setWordsRevealed] = useState(false);
+  const roster = useGameStore((s) => s.room?.players ?? []);
+  const readyIds = useGameStore((s) => s.readyIds);
+  const host = useIsHost();
+  const online = useOnline();
+  const { pending, run } = useAction();
+  const [confirmingLobby, setConfirmingLobby] = useState(false);
 
-  if (!reveal) {
+  if (!reveal || !myId) {
     return (
-      <div className="h-full flex items-center justify-center text-gray-500 font-display tracking-wider">
-        Loading reveal...
+      <div className="flex-1 flex items-center justify-center text-gray-500 font-display tracking-wider">
+        Loading result...
       </div>
     );
   }
 
-  const team1 = reveal.players.filter((p) => p.team === 1);
-  const team2 = reveal.players.filter((p) => p.team === 2);
-  const winningTeam = reveal.winningTeam;
+  const nameOf = (id: string) =>
+    reveal.players.find((p) => p.id === id)?.name ?? roster.find((p) => p.id === id)?.name ?? 'Someone';
+  const { title, detail } = headline(reveal, nameOf);
+  const linesFor = (id: string) => reveal.scoreLines.filter((l) => l.playerId === id);
+  const deltaFor = (id: string) => linesFor(id).reduce((sum, l) => sum + l.points, 0);
   const myTeam = reveal.players.find((p) => p.id === myId)?.team;
-  const myTeamColorClass = myTeam === 1 ? 'text-red-400' : myTeam === 2 ? 'text-blue-400' : 'text-stone-400';
+  const clapperIds = new Set(reveal.claps.map((c) => c.clapperId));
 
-  const clappingPlayerId = reveal.clappingPlayerId || null;
-  const clapper = clappingPlayerId ? reveal.players.find((p) => p.id === clappingPlayerId) : null;
-  const losingPlayerId = reveal.losingPlayerId;
+  const connected = roster.filter((p) => p.connected);
+  const readyNames = connected.filter((p) => readyIds.includes(p.id)).map((p) => p.name);
+  const needed = readyMajority(connected.length);
+  const amReady = readyIds.includes(myId);
 
-  const renderPlayerRow = (p: { id: string; name: string; team: TeamId; points: number }) => {
-    const isMe = p.id === myId;
-    const lost = p.id === losingPlayerId;
-    const isClapper = p.id === clappingPlayerId && reveal.outcome !== 'wrong-clap';
-    const won = !lost && winningTeam !== 'draw' && p.team === winningTeam;
+  const teamCard = (team: TeamId) => {
+    const members = reveal.players.filter((p) => p.team === team).sort((a, b) => deltaFor(b.id) - deltaFor(a.id));
     return (
-      <div
-        key={p.id}
-        className={`flex items-center gap-2 text-sm px-2 py-1.5 rounded ${
-          lost
-            ? 'bg-red-900/30 ring-1 ring-red-500/60 text-white'
-            : isMe
-              ? 'bg-castle-gold/20 ring-1 ring-castle-gold/60 text-white'
-              : 'bg-white/5 text-white'
-        }`}
-      >
-        <span className="flex-1 truncate">
-          {p.name}
-          {isMe && <span className="ml-1 text-castle-gold-text text-[10px] tracking-widest">(YOU)</span>}
-          {isClapper && <span className="ml-1 text-castle-gold-text text-[10px] tracking-widest">(CLAPPED)</span>}
-        </span>
-        {lost && (
-          <span className="px-1.5 py-0.5 rounded bg-red-500/30 text-red-200 text-[10px] font-display tracking-wider">
-            -1
-          </span>
-        )}
-        {won && (
-          <span className="px-1.5 py-0.5 rounded bg-castle-gold/30 text-castle-gold-text text-[10px] font-display tracking-wider">
-            +1
-          </span>
-        )}
-        <span className="px-1.5 py-0.5 rounded bg-black/30 text-castle-gold-text text-xs font-display tracking-wider min-w-[2.25rem] text-center">
-          {p.points}
-        </span>
+      <div key={team} className="glass-card rounded-2xl border border-white/10 p-3">
+        <div className={label}>{team === myTeam ? 'Your team' : 'Their team'}</div>
+        <div className="font-display text-xl tracking-wider text-castle-gold-bright break-words mb-2">
+          {reveal.teamWords[team].toUpperCase()}
+        </div>
+        <div className="space-y-1.5">
+          {members.map((p) => {
+            const delta = deltaFor(p.id);
+            return (
+              <div
+                key={p.id}
+                className={`rounded-lg px-2 py-1.5 ${p.id === myId ? 'bg-castle-gold/15 ring-1 ring-castle-gold/50' : 'bg-white/5'}`}
+              >
+                <div className="flex items-center gap-2 text-sm text-white">
+                  <span className="flex-1 truncate">
+                    {p.name}
+                    {p.id === myId && <span className="ml-1 text-[10px] text-gray-400">you</span>}
+                    {clapperIds.has(p.id) && <span className="ml-1 text-[10px] text-castle-gold-bright">clapped</span>}
+                  </span>
+                  <span
+                    className={`font-display text-sm ${delta > 0 ? 'text-emerald-300' : delta < 0 ? 'text-red-300' : 'text-gray-500'}`}
+                  >
+                    {signed(delta)}
+                  </span>
+                  <span className="min-w-[2.25rem] rounded bg-black/30 px-1.5 py-0.5 text-center font-display text-xs text-castle-gold-bright">
+                    {p.points}
+                  </span>
+                </div>
+                {linesFor(p.id).map((line, i) => (
+                  <div key={i} className="text-[11px] text-gray-400 pl-1">
+                    {signed(line.points)} {line.reason}
+                  </div>
+                ))}
+              </div>
+            );
+          })}
+        </div>
       </div>
     );
-  };
-
-  const banner =
-    reveal.winningTeam === 'draw'
-      ? { text: 'DRAW', color: 'castle-gold-text' }
-      : reveal.winningTeam === 1
-        ? { text: 'TEAM 1 WINS', color: 'text-red-400' }
-        : { text: 'TEAM 2 WINS', color: 'text-blue-400' };
-
-  let subline: string | null = null;
-  if (clapper) {
-    if (reveal.outcome === 'wrong-clap') {
-      subline = `${clapper.name} clapped wrong · -1`;
-    } else if (reveal.outcome === 'guess-correct') {
-      subline = `${clapper.name} clapped right · other team guessed it`;
-    } else if (reveal.outcome === 'guess-wrong') {
-      subline = `${clapper.name} clapped right · other team failed to guess`;
-    }
-  }
-  const sublineColor =
-    reveal.outcome === 'wrong-clap'
-      ? 'text-red-300'
-      : reveal.outcome === 'guess-correct'
-        ? winningTeam === 1
-          ? 'text-red-300'
-          : 'text-blue-300'
-        : 'text-castle-gold-text';
-
-  const handleNewRound = () => {
-    if (restarting) return;
-    setRestarting(true);
-    useGameStore.getState().startNewRound();
-    setTimeout(() => setRestarting(false), 5000);
   };
 
   return (
-    <div className="h-full flex flex-col p-5 gap-5 animate-fade-in overflow-y-auto max-w-2xl mx-auto w-full">
-      {/* Your team — revealed at game over */}
-      {myTeam && (
-        <div className="text-center">
-          <div className="text-gray-500 text-[10px] tracking-[0.3em] uppercase mb-1">Your team</div>
-          <div className={`font-display text-3xl tracking-wider ${myTeamColorClass}`}>{`TEAM ${myTeam}`}</div>
+    <motion.div {...fadeInMotion} className="flex-1 flex flex-col px-4 pt-4 gap-4 max-w-2xl mx-auto w-full">
+      <header className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div
+            className="font-display text-2xl tracking-wider leading-tight castle-gold-text break-words"
+            style={{ textShadow: '0 0 30px rgba(212, 168, 75, 0.35)' }}
+          >
+            {title}
+          </div>
+          <div className="text-gray-300 text-sm mt-1">{detail}</div>
         </div>
+        <LeaveGameButton />
+      </header>
+
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">{([1, 2] as const).map(teamCard)}</div>
+
+      <section className="glass-card rounded-2xl border border-white/10 p-3">
+        <div className={`${label} mb-1.5`}>Claps this round</div>
+        {reveal.claps.length === 0 ? (
+          <div className="text-gray-500 text-sm">No claps.</div>
+        ) : (
+          <ol className="space-y-1 text-sm text-gray-200">
+            {reveal.claps.map((c, i) => (
+              <li key={i}>
+                {i + 1}. {nameOf(c.clapperId)} picked {c.selectedIds.map(nameOf).join(', ')}:{' '}
+                <span className={c.right ? 'text-emerald-300' : 'text-red-300'}>{c.right ? 'right' : 'wrong'}</span>
+              </li>
+            ))}
+          </ol>
+        )}
+      </section>
+
+      <BottomBar>
+        <div className="space-y-2">
+          <div role="status" aria-live="polite" className="text-center text-xs text-gray-300">
+            {readyNames.length} of {connected.length} ready, next round deals at {needed}
+            {readyNames.length > 0 && <span className="text-gray-500">: {readyNames.join(', ')}</span>}
+          </div>
+          <div className="flex gap-2">
+            {host && (
+              <button
+                type="button"
+                onClick={() => setConfirmingLobby(true)}
+                disabled={!online || !!pending}
+                className="min-h-12 px-3 rounded-2xl border border-white/10 bg-surface-raised text-gray-300 text-sm disabled:opacity-40"
+              >
+                Lobby
+              </button>
+            )}
+            <button
+              type="button"
+              aria-pressed={amReady}
+              onClick={() => void run({ key: 'ready', event: YipYapEvent.SetReady, payload: { ready: !amReady } })}
+              disabled={!online || !!pending}
+              className={`flex-1 min-h-12 rounded-2xl font-display text-lg tracking-wider text-white transition-all active:scale-[0.97] disabled:opacity-40 ${
+                amReady ? 'bg-emerald-700/60 border border-emerald-400/60' : 'btn-success'
+              }`}
+            >
+              {!online
+                ? 'Reconnecting...'
+                : pending
+                  ? 'Sending...'
+                  : amReady
+                    ? 'Ready. Tap to undo'
+                    : 'Ready for next round'}
+            </button>
+          </div>
+        </div>
+      </BottomBar>
+
+      {confirmingLobby && (
+        <ConfirmModal
+          destructive
+          title="Back to the lobby?"
+          message="This result closes for everyone and the room goes back to the lobby."
+          confirmLabel="Lobby"
+          onConfirm={() => {
+            setConfirmingLobby(false);
+            void run({ key: 'lobby', event: YipYapEvent.BackToLobby });
+          }}
+          onCancel={() => setConfirmingLobby(false)}
+        />
       )}
-
-      {/* Banner */}
-      <div className="text-center">
-        <div
-          className={`font-display text-5xl tracking-[0.2em] ${banner.color}`}
-          style={{ textShadow: '0 0 30px rgba(212, 168, 75, 0.35)' }}
-        >
-          {banner.text}
-        </div>
-        {subline && <div className={`text-xs tracking-[0.25em] uppercase mt-2 ${sublineColor}`}>{subline}</div>}
-      </div>
-
-      {/* Words side by side — tap to reveal/hide */}
-      <button
-        type="button"
-        onClick={() => setWordsRevealed((v) => !v)}
-        className="block w-full hover:opacity-95 active:scale-[0.99] transition-all text-left"
-      >
-        <div className="grid grid-cols-2 gap-3">
-          <div className="glass-card rounded-2xl border border-red-500/40 bg-red-900/20 p-4 text-center">
-            <div className="text-red-300 text-[10px] tracking-[0.3em] uppercase mb-1">Team 1's word</div>
-            <div className="font-display text-2xl tracking-wider text-white break-words">
-              {wordsRevealed ? reveal.team1Word : '???'}
-            </div>
-          </div>
-          <div className="glass-card rounded-2xl border border-blue-500/40 bg-blue-900/20 p-4 text-center">
-            <div className="text-blue-300 text-[10px] tracking-[0.3em] uppercase mb-1">Team 2's word</div>
-            <div className="font-display text-2xl tracking-wider text-white break-words">
-              {wordsRevealed ? reveal.team2Word : '???'}
-            </div>
-          </div>
-        </div>
-        <div className="text-center text-gray-500 text-[10px] tracking-[0.3em] uppercase mt-2">
-          {wordsRevealed ? 'Tap to hide words' : 'Tap to show words'}
-        </div>
-      </button>
-
-      {/* Roster by team */}
-      <div className="grid grid-cols-2 gap-3 flex-1 min-h-0">
-        <div className="glass-card rounded-2xl border border-red-500/30 p-4 overflow-auto">
-          <div className="text-red-300 text-xs tracking-widest uppercase mb-2">Team 1</div>
-          <div className="space-y-1">
-            {team1.map(renderPlayerRow)}
-            {team1.length === 0 && <div className="text-gray-500 text-xs italic">No players</div>}
-          </div>
-        </div>
-        <div className="glass-card rounded-2xl border border-blue-500/30 p-4 overflow-auto">
-          <div className="text-blue-300 text-xs tracking-widest uppercase mb-2">Team 2</div>
-          <div className="space-y-1">
-            {team2.map(renderPlayerRow)}
-            {team2.length === 0 && <div className="text-gray-500 text-xs italic">No players</div>}
-          </div>
-        </div>
-      </div>
-
-      {/* Start New Round (any player) */}
-      <div className="mt-2">
-        <button
-          onClick={handleNewRound}
-          disabled={restarting}
-          className="w-full py-4 rounded-2xl btn-primary text-white font-display text-lg tracking-wider active:scale-[0.97] transition-all disabled:opacity-50"
-        >
-          {restarting ? 'Starting...' : 'Start New Round'}
-        </button>
-      </div>
-    </div>
+    </motion.div>
   );
 }

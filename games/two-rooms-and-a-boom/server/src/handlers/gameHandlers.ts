@@ -1,22 +1,10 @@
 import type { SocketContext } from '@games/server-core';
-import {
-  DECK_ITEM_MAP,
-  TwoRoomsEvent,
-  TwoRoomsPhase,
-  type UpdateRolesPayload,
-} from '@games/two-rooms-and-a-boom-shared';
+import { dealStatus, TwoRoomsEvent, TwoRoomsPhase, type UpdateRolesPayload } from '@games/two-rooms-and-a-boom-shared';
 import { TwoRoomsRoom } from '../TwoRoomsRoom.js';
 
-/** Keep only known, non-locked deck-item ids. Requirements are resolved in the room. */
-function sanitizeSelection(raw: unknown): string[] {
-  if (!Array.isArray(raw)) return [];
-  const seen = new Set<string>();
-  for (const value of raw) {
-    if (typeof value !== 'string') continue;
-    const item = DECK_ITEM_MAP.get(value);
-    if (item && item.kind !== 'locked') seen.add(value);
-  }
-  return [...seen];
+/** Keep only string ids. The room's resolveSelection drops unknown and locked ids, dedupes and resolves requirements. */
+function stringIds(raw: unknown): string[] {
+  return Array.isArray(raw) ? raw.filter((value): value is string => typeof value === 'string') : [];
 }
 
 export function registerGameHandlers(ctx: SocketContext<TwoRoomsRoom>): void {
@@ -30,9 +18,8 @@ export function registerGameHandlers(ctx: SocketContext<TwoRoomsRoom>): void {
     if (room.hostId !== playerId) return;
     if (room.getPhase() !== TwoRoomsPhase.LOBBY) return;
 
-    room.setSelection(sanitizeSelection(payload?.selectedItemIds));
+    room.setSelection(stringIds(payload?.selectedItemIds));
     io.to(room.code).emit(TwoRoomsEvent.RolesUpdated, { selectedItemIds: room.settings.selectedItemIds });
-    room.touch();
   });
 
   socket.on(TwoRoomsEvent.StartGame, () => {
@@ -44,15 +31,9 @@ export function registerGameHandlers(ctx: SocketContext<TwoRoomsRoom>): void {
     if (room.getPhase() !== TwoRoomsPhase.LOBBY) return;
 
     const players = room.dealablePlayers();
-    if (players.length < 1) {
-      socket.emit('room:error', { message: 'Need at least one connected player to deal.' });
-      return;
-    }
-    const built = room.currentDeck();
-    if (!built.valid) {
-      socket.emit('room:error', {
-        message: `Too many cards selected: ${built.fixedCount} for ${players.length} players. Remove ${built.overBy}.`,
-      });
+    const status = dealStatus({ deck: room.currentDeck(), playerCount: players.length });
+    if (!status.canDeal) {
+      socket.emit('room:error', { message: `Cannot deal yet: ${status.reason}.` });
       return;
     }
 
@@ -61,8 +42,9 @@ export function registerGameHandlers(ctx: SocketContext<TwoRoomsRoom>): void {
 
     const assignedCount = room.assignedCount();
     const composition = room.composition();
+    // Each card goes only to its own socket. Offline players get theirs from buildGameState when they reconnect.
     for (const player of players) {
-      const target = io.sockets.sockets.get(player.socketId);
+      const target = player.connected ? io.sockets.sockets.get(player.socketId) : undefined;
       if (!target) continue;
       target.emit(TwoRoomsEvent.GameStarted, {
         phase: TwoRoomsPhase.REVEAL,
@@ -71,7 +53,6 @@ export function registerGameHandlers(ctx: SocketContext<TwoRoomsRoom>): void {
         composition,
       });
     }
-    room.touch();
   });
 
   socket.on(TwoRoomsEvent.ReturnToLobby, () => {
@@ -84,6 +65,5 @@ export function registerGameHandlers(ctx: SocketContext<TwoRoomsRoom>): void {
 
     room.resetToLobby();
     io.to(room.code).emit(TwoRoomsEvent.BackToLobby);
-    room.touch();
   });
 }

@@ -191,4 +191,35 @@ describe('cave lobby handlers', () => {
       expect(room.teamNames.A).toBe('Team A');
     });
   });
+
+  describe('game:start', () => {
+    function assignTeams(room: CaveRoom) {
+      room.getPlayer('host1')!.team = 'A';
+      room.getPlayer('p2')!.team = 'A';
+      room.getPlayer('p3')!.team = 'B';
+      room.getPlayer('p4')!.team = 'B';
+    }
+
+    it('starts from the lobby', () => {
+      const room = setupRoom(rooms, ctx);
+      assignTeams(room);
+
+      socket.trigger('game:start');
+      expect(room.game).not.toBeNull();
+      expect(io.getRoomEvent(room.code, 'turn:ready')).toHaveLength(1);
+    });
+
+    it('is ignored while a game exists', () => {
+      const room = setupRoom(rooms, ctx);
+      assignTeams(room);
+      room.startGame();
+      room.startTurn();
+      const game = room.game;
+
+      socket.trigger('game:start');
+      expect(room.game).toBe(game);
+      expect(room.game!.phase).toBe('PLAYING');
+      expect(io.getRoomEvent(room.code, 'turn:ready')).toHaveLength(0);
+    });
+  });
 });

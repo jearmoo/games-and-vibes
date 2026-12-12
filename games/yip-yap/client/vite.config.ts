@@ -6,7 +6,7 @@ const serverPort = process.env.YIPYAP_SERVER_PORT || '4070';
 export default defineConfig({
   plugins: [react()],
   server: {
-    port: parseInt(process.env.VITE_PORT || '5174', 10),
+    port: parseInt(process.env.VITE_PORT || '5178', 10),
     proxy: {
       '/socket.io': {
         target: `http://localhost:${serverPort}`,

@@ -21,11 +21,21 @@ export const GamePhase = {
 
 export type GamePhase = (typeof GamePhase)[keyof typeof GamePhase];
 
+/** An opponent may BONK at most once per this many ms. The server enforces it, the button counts it down. */
+export const BONK_COOLDOWN_MS = 3000;
+
 export interface WordCard {
   word1: string;
   word3: string;
   points: number;
   result: 'correct' | 'skipped' | 'bonked' | 'timeout' | null;
+}
+
+/** Cluer's `word:resolve` payload. `index` is the word the cluer saw, so a repeated tap cannot resolve the next one. */
+export interface WordResolvePayload {
+  result: 'correct' | 'skipped' | 'bonked';
+  points: number;
+  index: number;
 }
 
 export interface CaveSettings extends RoomSettings {

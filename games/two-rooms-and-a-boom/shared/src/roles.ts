@@ -726,3 +726,38 @@ export function buildDeck({
     overBy: valid ? 0 : -remaining,
   };
 }
+
+// --- Deal status ---------------------------------------------------------------
+
+/** The deal needs the President and the Bomber in different hands. */
+export const MIN_DEAL_PLAYERS = 2;
+
+/** Whether the host can deal, and if not, the short reason shown on the Deal bar and in the server error. */
+export function dealStatus({ deck, playerCount }: { deck: BuiltDeck; playerCount: number }): {
+  canDeal: boolean;
+  reason: string | null;
+} {
+  if (playerCount < MIN_DEAL_PLAYERS) return { canDeal: false, reason: `Need at least ${MIN_DEAL_PLAYERS} players` };
+  if (!deck.valid) return { canDeal: false, reason: `${deck.overBy} card${deck.overBy === 1 ? '' : 's'} over` };
+  return { canDeal: true, reason: null };
+}
+
+// --- Card face -----------------------------------------------------------------
+
+/** Cards printed in the other team's color, so a color share shows the opposite team. */
+const PRINTED_IN_OTHER_COLOR = new Set(['spy__red', 'spy__blue']);
+
+const TEAM_NAME: Record<RoleTeam, string> = { blue: 'Blue', red: 'Red', grey: 'Grey' };
+
+/**
+ * What a dealt card looks like: `color` is the printed color (the color share view and the card background), `title`
+ * names the card, and `allegiance` is set when the printed color hides the player's real team.
+ */
+export function cardFace(role: Role): { color: RoleTeam; title: string; allegiance: string | null } {
+  if (!PRINTED_IN_OTHER_COLOR.has(role.id)) return { color: role.team, title: role.name, allegiance: null };
+  return {
+    color: role.team === 'red' ? 'blue' : 'red',
+    title: `${TEAM_NAME[role.team]} ${role.name}`,
+    allegiance: `You are on the ${TEAM_NAME[role.team]} Team`,
+  };
+}

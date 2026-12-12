@@ -1,5 +1,7 @@
 import { createPortal } from 'react-dom';
 import { useCompStore } from '../../compStore';
+import { motion } from 'motion/react';
+import { fadeInMotion } from '@games/client-core';
 
 const TIMER_OPTIONS = [60, 90, 120, 180];
 
@@ -17,8 +19,9 @@ export default function CompSettingsModal({ onClose }: { onClose: () => void }) 
       onClick={onClose}
     >
       <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" />
-      <div
-        className="relative glass-card rounded-2xl border border-white/10 max-w-sm w-full overflow-auto p-5 animate-fade-in"
+      <motion.div
+        {...fadeInMotion}
+        className="relative glass-card rounded-2xl border border-white/10 max-w-sm w-full overflow-auto p-5"
         onClick={(e) => e.stopPropagation()}
       >
         <button
@@ -55,7 +58,7 @@ export default function CompSettingsModal({ onClose }: { onClose: () => void }) 
           </div>
           {phase === 'playing' && <div className="text-gray-600 text-xs text-center mt-2">Takes effect next round</div>}
         </div>
-      </div>
+      </motion.div>
     </div>,
     document.body,
   );

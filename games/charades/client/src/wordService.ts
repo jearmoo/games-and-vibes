@@ -16,55 +16,52 @@ async function fetchUniqueWords(count: number, difficulty: number, usedWords: Se
   return [];
 }
 
+const COMPETITIVE_DIFFICULTY = 4; // very hard
+/** Refill in the background once the queue is down to this many words, so consume rarely waits */
+const REFILL_THRESHOLD = 1;
+
 export class WordBuffer {
-  private nextWord: string | null = null;
+  private queue: string[] = [];
   private fetchPromise: Promise<void> | null = null;
+  /** Bumped by reset so a fetch started before the reset cannot write into the new state */
+  private generation = 0;
   readonly usedWords = new Set<string>();
-  private difficulty = 4; // very hard for competitive
 
-  setDifficulty(d: number) {
-    this.difficulty = d;
+  /** Starts a fetch when the queue is low; resolves when the in flight fetch (if any) settles. Never rejects. */
+  prefetch(): Promise<void> {
+    if (this.queue.length > REFILL_THRESHOLD) return Promise.resolve();
+    this.fetchPromise ??= this.fetchBatch(this.generation);
+    return this.fetchPromise;
   }
 
-  async prefetch(): Promise<void> {
-    if (this.nextWord || this.fetchPromise) return;
-    this.fetchPromise = this._fetch();
-    await this.fetchPromise;
-  }
-
-  private async _fetch(): Promise<void> {
+  private async fetchBatch(generation: number): Promise<void> {
     try {
-      const words = await fetchUniqueWords(FETCH_COUNT, this.difficulty, this.usedWords);
-      if (words.length > 0) {
-        const word = words[0].toLowerCase();
+      const words = await fetchUniqueWords(FETCH_COUNT, COMPETITIVE_DIFFICULTY, this.usedWords);
+      if (generation !== this.generation) return;
+      for (const raw of words) {
+        const word = raw.toLowerCase();
+        if (this.usedWords.has(word)) continue;
         this.usedWords.add(word);
-        this.nextWord = word;
+        this.queue.push(word);
       }
+    } catch {
+      // Network or API failure: the queue stays as is, consume returns null and callers decide what to do
     } finally {
-      this.fetchPromise = null;
+      if (generation === this.generation) this.fetchPromise = null;
     }
   }
 
+  /** Next unused word, or null when the queue is empty and a fetch could not fill it */
   async consume(): Promise<string | null> {
-    if (!this.nextWord && !this.fetchPromise) {
-      await this.prefetch();
-    }
-    if (this.fetchPromise) {
-      await this.fetchPromise;
-    }
-    const word = this.nextWord;
-    this.nextWord = null;
-    // Immediately start fetching next word in background
-    this.prefetch();
+    if (this.queue.length === 0) await this.prefetch();
+    const word = this.queue.shift() ?? null;
+    void this.prefetch();
     return word;
   }
 
-  hasNext(): boolean {
-    return this.nextWord !== null;
-  }
-
   reset() {
-    this.nextWord = null;
+    this.generation++;
+    this.queue = [];
     this.fetchPromise = null;
     this.usedWords.clear();
   }

@@ -2,6 +2,8 @@ import { useEffect, useRef } from 'react';
 import { useGameStore, useTeamPlayers, useIsHost, useTeamName } from '../store';
 import { socket } from '../socket';
 import LeaveRoomButton from './LeaveRoomButton';
+import { motion } from 'motion/react';
+import { fadeInMotion, scorePopMotion } from '@games/client-core';
 
 function Confetti({ color }: { color: 'A' | 'B' }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -68,7 +70,7 @@ export default function GameOverScreen() {
   const teamBName = useTeamName('B');
 
   return (
-    <div className="h-full flex flex-col items-center justify-center p-6 gap-8 animate-fade-in">
+    <motion.div {...fadeInMotion} className="min-h-full flex flex-col items-center justify-center p-6 gap-8">
       {/* Background effect + confetti */}
       <div className="fixed inset-0 pointer-events-none">
         {winner === 'A' && <div className="absolute inset-0 bg-team-a/15" />}
@@ -76,7 +78,7 @@ export default function GameOverScreen() {
       </div>
       {winner && <Confetti color={winner} />}
 
-      <div className="text-center relative z-10 animate-score-pop">
+      <motion.div {...scorePopMotion} className="text-center relative z-10">
         <h1
           className="font-display text-4xl text-white tracking-wider mb-2"
           style={{
@@ -87,7 +89,7 @@ export default function GameOverScreen() {
         >
           {winner ? `${winner === 'A' ? teamAName : teamBName} Wins!` : "It's a Tie!"}
         </h1>
-      </div>
+      </motion.div>
 
       <div className="flex gap-10 text-center relative z-10">
         <div className={`transition-all ${winner === 'A' ? 'scale-110' : winner === 'B' ? 'opacity-50' : ''}`}>
@@ -117,6 +119,6 @@ export default function GameOverScreen() {
         )}
         <LeaveRoomButton className="w-full py-3 text-gray-400 hover:text-white transition-colors text-sm" />
       </div>
-    </div>
+    </motion.div>
   );
 }

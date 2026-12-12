@@ -2,8 +2,8 @@
 # Build context must be the monorepo root
 
 # Stage 1: Install dependencies and build
-FROM node:20-alpine AS build
-RUN npm install -g pnpm
+FROM node:22-alpine AS build
+RUN corepack enable
 WORKDIR /app
 
 # Copy workspace config
@@ -34,10 +34,10 @@ ENV VITE_GA_ID=$GA_MEASUREMENT_ID
 RUN pnpm --filter @games/yip-yap-client build
 
 # Stage 2: Production
-FROM node:20-alpine
+FROM node:22-alpine
 ARG GIT_COMMIT=unknown
 LABEL org.opencontainers.image.revision=$GIT_COMMIT
-RUN npm install -g pnpm
+RUN corepack enable
 WORKDIR /app
 
 COPY pnpm-workspace.yaml package.json pnpm-lock.yaml ./

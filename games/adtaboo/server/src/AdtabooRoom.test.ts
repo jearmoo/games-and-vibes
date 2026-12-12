@@ -61,7 +61,7 @@ describe('AdtabooRoom', () => {
       expect(room.setTabooMaster('A', 'p3')).toBe(false);
     });
 
-    it('ensures taboo master on disconnect', () => {
+    it('ensureTabooMaster picks a connected teammate when the TM is offline', () => {
       room.getPlayer('host1')!.connected = false;
       const newTM = room.ensureTabooMaster('A');
       expect(newTM).toBe('p2');
@@ -139,15 +139,6 @@ describe('AdtabooRoom', () => {
       room.suggestTabooWord('A', 'w2');
       room.suggestTabooWord('A', 'w3');
       expect(room.game?.challenges.A.tabooSuggestions).toHaveLength(3);
-    });
-
-    it('cannot unconfirm when both ready', () => {
-      room.settings.maxTabooWords = 1;
-      room.suggestTabooWord('A', 'word1');
-      room.suggestTabooWord('B', 'word2');
-      room.confirmChallenge('A');
-      room.confirmChallenge('B');
-      expect(room.unconfirmChallenge('A')).toBe(false);
     });
   });
 
@@ -416,8 +407,22 @@ describe('AdtabooRoom', () => {
       expect(room.getActivePlayers()).toHaveLength(3);
     });
 
-    it('clears taboo master on soft-remove', () => {
+    it('playerDTOs leaves out soft-removed players so rosters and pickers hide them', () => {
       room.startGame();
+      room.removePlayer('p4');
+      expect(room.playerDTOs().map((p) => p.id)).toEqual(['host1', 'p2', 'p3']);
+      expect(room.toDTO().players.map((p) => p.id)).not.toContain('p4');
+    });
+
+    it('hands taboo master to a connected teammate on soft-remove', () => {
+      room.startGame();
+      room.removePlayer('p3');
+      expect(room.tabooMasters.B).toBe('p4');
+    });
+
+    it('clears taboo master on soft-remove when no teammate is connected', () => {
+      room.startGame();
+      room.getPlayer('p4')!.connected = false;
       room.removePlayer('p3');
       expect(room.tabooMasters.B).toBeNull();
     });
@@ -541,5 +546,21 @@ describe('AdtabooRoom', () => {
       expect(room.roundHistory[0].teams.B).not.toBeNull();
       expect(room.roundHistory[0].teams.B!.tabooWords).toContain('bark');
     });
+  });
+});
+
+describe('AdtabooRoom persistence of kicks and the host hand back', () => {
+  it('a restart keeps the hand back for the original host', () => {
+    const room = new AdtabooRoom('SEAT', 'h');
+    room.addPlayer('h', 'Host', 'sh');
+    room.addPlayer('b', 'Bob', 'sb');
+    room.getPlayer('h')!.connected = false;
+    room.handOffHost('b');
+
+    const json = JSON.parse(JSON.stringify(room.toJSON()));
+    expect(json).toMatchObject({ kickedIds: [], hostHandback: { originalHostId: 'h', interimHostId: 'b' } });
+    const restored = AdtabooRoom.fromJSON(json);
+    expect(restored.reclaimHost('h')).toBe(true);
+    expect(restored.hostId).toBe('h');
   });
 });

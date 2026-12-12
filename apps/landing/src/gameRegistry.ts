@@ -80,4 +80,14 @@ export const games: GameEntry[] = [
     accentGlow: 'rgba(6, 182, 212, 0.4)',
     available: false,
   },
+  {
+    id: 'interference',
+    name: 'Interference',
+    tagline: 'One word clues. Matching clues cancel out.',
+    url: '#',
+    playerCount: '3+ players',
+    accentColor: '#0ea5e9',
+    accentGlow: 'rgba(14, 165, 233, 0.4)',
+    available: false,
+  },
 ];

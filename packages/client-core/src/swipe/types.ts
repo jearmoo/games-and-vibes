@@ -54,8 +54,6 @@ export interface SwipeCardProps {
   hints?: SwipeHint[];
   /** Called when swipe completes into a valid zone */
   onSwipe: (action: SwipeAction) => void;
-  /** Enable tap-to-act. Called with which half was tapped. */
-  onTap?: (side: 'left' | 'right') => void;
   /** Whether the card is locked (no interaction). Default: false */
   locked?: boolean;
   /** Exit animation style. 'flyout' sends card off-screen; 'spring' uses spring physics with fade. Default: 'flyout' */

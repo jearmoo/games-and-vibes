@@ -1,6 +1,8 @@
-import { useGameStore, useIsHost } from '../store';
+import { useGameStore, useMyPlayer } from '../store';
 import type { ReviewCard } from '../store';
 import { socket } from '../socket';
+import { motion } from 'motion/react';
+import { fadeInMotion } from '@games/client-core';
 
 const POINT_OPTIONS = [-1, 0, 1, 3] as const;
 
@@ -45,45 +47,44 @@ function originalStatusLabel(card: ReviewCard): string {
 
 export default function ReviewScreen() {
   const reviewCards = useGameStore((s) => s.reviewCards);
-  const scores = useGameStore((s) => s.scores);
   const playingTeam = useGameStore((s) => s.playingTeam);
   const cluerId = useGameStore((s) => s.cluerId);
   const playerId = useGameStore((s) => s.playerId);
-  const players = useGameStore((s) => s.players);
+  const teamNames = useGameStore((s) => s.teamNames);
+  const me = useMyPlayer();
 
-  const isHost = useIsHost();
   const isCluer = playerId === cluerId;
-  const cluerPlayer = players.find((p) => p.id === cluerId);
-  const cluerDisconnected = cluerPlayer ? !cluerPlayer.connected : false;
-  const canReview = isCluer || (isHost && cluerDisconnected);
-  const cluerName = cluerPlayer?.name ?? 'Cluer';
+  // Anyone on the playing team may review, so a cluer who walks away does not stall the game
+  const canReview = !!me?.team && me.team === playingTeam;
+  // The server keeps the name of a cluer who left, who is no longer in the roster
+  const cluerName = useGameStore((s) => s.cluerName) ?? 'Cluer';
+  const teamName = playingTeam ? teamNames[playingTeam] : '';
   const teamColor = playingTeam === 'A' ? 'text-amber-400' : 'text-emerald-400';
   const totalPoints = reviewCards.reduce((sum, c) => sum + c.points, 0);
 
   return (
-    <div className="h-full flex flex-col p-4 gap-3 animate-fade-in">
+    <motion.div
+      {...fadeInMotion}
+      className="h-full [@media(max-height:600px)]:h-auto [@media(max-height:600px)]:min-h-full flex flex-col p-4 gap-3"
+    >
       {/* Header */}
       <div className="text-center">
         <div className="text-gray-500 text-xs tracking-wider uppercase mb-1">Turn Review</div>
         <div className={`font-display text-lg tracking-wider ${teamColor}`}>
-          {isCluer ? 'Your Turn' : `${cluerName}'s Turn`} &middot; Team {playingTeam}
+          {isCluer ? 'Your Turn' : `${cluerName}'s Turn`} &middot; {teamName}
         </div>
       </div>
 
-      {/* Score summary */}
-      <div className="flex items-center justify-between px-2">
-        <div className="flex gap-4">
-          <span className="text-amber-400 font-display text-sm">A: {scores.A}</span>
-          <span className="text-emerald-400 font-display text-sm">B: {scores.B}</span>
-        </div>
+      {/* This turn's total; the game score is in the header */}
+      <div className="flex items-center justify-end px-2">
         <div className={`font-display text-sm ${totalPoints >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
           Turn: {totalPoints >= 0 ? '+' : ''}
           {totalPoints}
         </div>
       </div>
 
-      {/* Card list */}
-      <div className="flex-1 min-h-0 overflow-auto space-y-2">
+      {/* Card list: scrolls on its own so Lock In stays pinned; on short screens it grows and the page scrolls instead */}
+      <div className="flex-1 min-h-0 overflow-auto space-y-2 [@media(max-height:600px)]:overflow-visible">
         {reviewCards.map((card, i) => {
           const changed = card.points !== card.originalPoints;
           const origLabel = originalStatusLabel(card);
@@ -93,10 +94,10 @@ export default function ReviewScreen() {
             <div key={i} className="glass-card rounded-xl p-3 border border-white/5">
               <div className="flex items-center justify-between mb-2">
                 <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="text-white font-display text-sm tracking-wider truncate">{card.word1}</span>
+                  <div className="flex flex-wrap items-center gap-x-2">
+                    <span className="text-white font-display text-sm tracking-wider break-words">{card.word1}</span>
                     <span className="text-gray-600">/</span>
-                    <span className="text-white font-display text-sm tracking-wider truncate">{card.word3}</span>
+                    <span className="text-white font-display text-sm tracking-wider break-words">{card.word3}</span>
                   </div>
                   <div className="text-[10px] uppercase tracking-wider mt-0.5 flex items-center gap-1">
                     {changed ? (
@@ -122,7 +123,7 @@ export default function ReviewScreen() {
                     <button
                       key={pts}
                       onClick={() => socket.emit('review:adjust', { index: i, points: pts })}
-                      className={`flex-1 py-1.5 rounded-lg text-xs font-display tracking-wider border transition-all ${pointBgColor(pts, card.points === pts)}`}
+                      className={`flex-1 min-h-[44px] py-1.5 rounded-lg text-xs font-display tracking-wider border transition-all ${pointBgColor(pts, card.points === pts)}`}
                     >
                       {pts >= 0 ? '+' : ''}
                       {pts}
@@ -148,9 +149,9 @@ export default function ReviewScreen() {
         </button>
       ) : (
         <div className="text-center text-gray-600 text-xs tracking-wider py-3 animate-pulse-slow">
-          Waiting for {cluerName}...
+          Waiting for {teamName} to lock in...
         </div>
       )}
-    </div>
+    </motion.div>
   );
 }

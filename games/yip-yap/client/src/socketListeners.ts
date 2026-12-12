@@ -1,14 +1,17 @@
-import { socket, autoReconnecting, clearAutoReconnecting } from './socket';
+import { socket, autoReconnecting, clearAutoReconnecting, onReconnectExpired } from './socket';
 import { useGameStore, initialState, SESSION_KEY } from './store';
 import { YipYapEvent, YipYapPhase } from '@games/yip-yap-shared';
 import type {
+  YipYapPlayerDTO,
   YipYapRejoinGame,
   YipYapRoomDTO,
+  ReadyUpdatedPayload,
   RoundEndedPayload,
   RoundStartedPayload,
   RoundUpdatedPayload,
+  SettingsUpdatedPayload,
 } from '@games/yip-yap-shared';
-import { clientLogger } from '@games/client-core';
+import { clientLogger, RECONNECT_EXPIRED_MESSAGE } from '@games/client-core';
 
 function saveSession() {
   const { roomCode, playerId, playerName } = useGameStore.getState();
@@ -21,12 +24,36 @@ function clearSession() {
   localStorage.removeItem(SESSION_KEY);
 }
 
+/** Back to the home screen with a message, keeping the room code in the URL so rejoining is one tap. */
+function returnHome({ message, roomCode }: { message: string; roomCode: string | null }) {
+  clearSession();
+  useGameStore.setState((s) => ({ ...initialState, connected: s.connected, playerName: s.playerName, error: message }));
+  window.history.replaceState(null, '', roomCode ? `/${roomCode}` : '/');
+}
+
+/** A rejoin snapshot replaces every piece of local round state, so nothing from before the outage survives. */
+function roundStateFrom(game: YipYapRejoinGame | null) {
+  return {
+    publicRound: game?.public ?? null,
+    privateRound: game?.private ?? null,
+    reveal: game?.reveal ?? null,
+    readyIds: game?.readyIds ?? [],
+  };
+}
+
+onReconnectExpired(() => {
+  const { roomCode } = useGameStore.getState();
+  if (!roomCode) return;
+  returnHome({ message: RECONNECT_EXPIRED_MESSAGE, roomCode });
+});
+
 // Connection
 socket.on('connect', () => {
   useGameStore.setState({ connected: true });
 });
+// Actions wait for the rejoin after a reconnect: until then the server does not know this socket
 socket.on('disconnect', () => {
-  useGameStore.setState({ connected: false });
+  useGameStore.setState({ connected: false, synced: false });
 });
 
 // Session takeover
@@ -35,7 +62,7 @@ socket.on('session:taken-over', () => {
   clearSession();
   useGameStore.setState({
     ...initialState,
-    kickReason: 'Your name was claimed by another device. You were signed out.',
+    kickReason: 'You opened this room on another tab or device.',
   });
   window.history.replaceState(null, '', '/');
 });
@@ -55,7 +82,7 @@ socket.on('room:kicked', () => {
 socket.on(
   'room:created',
   ({ roomCode, playerId, room }: { roomCode: string; playerId: string; room: YipYapRoomDTO }) => {
-    useGameStore.setState({ roomCode, playerId, room });
+    useGameStore.setState({ roomCode, playerId, room, synced: true });
     saveSession();
     window.history.replaceState(null, '', `/${roomCode}`);
   },
@@ -64,7 +91,16 @@ socket.on(
 socket.on(
   'room:joined',
   ({ roomCode, playerId, room }: { roomCode: string; playerId: string; room: YipYapRoomDTO }) => {
-    useGameStore.setState({ roomCode, playerId, room });
+    useGameStore.setState({
+      roomCode,
+      playerId,
+      room,
+      synced: true,
+      publicRound: room.round,
+      privateRound: null,
+      reveal: room.reveal,
+      readyIds: room.readyIds,
+    });
     saveSession();
     window.history.replaceState(null, '', `/${roomCode}`);
   },
@@ -91,9 +127,8 @@ socket.on(
       playerId,
       room,
       playerName: me?.name || currentName,
-      publicRound: game?.public ?? null,
-      privateRound: game?.private ?? null,
-      reveal: game?.reveal ?? null,
+      synced: true,
+      ...roundStateFrom(game),
     });
     saveSession();
     window.history.replaceState(null, '', `/${roomCode}`);
@@ -113,58 +148,50 @@ socket.on(
     room: YipYapRoomDTO;
     game: YipYapRejoinGame | null;
   }) => {
-    useGameStore.setState({
-      roomCode,
-      playerId,
-      room,
-      publicRound: game?.public ?? null,
-      privateRound: game?.private ?? null,
-      reveal: game?.reveal ?? null,
-    });
+    useGameStore.setState({ roomCode, playerId, room, synced: true, ...roundStateFrom(game) });
     saveSession();
     window.history.replaceState(null, '', `/${roomCode}`);
   },
 );
 
 // Player roster updates — patch the embedded room DTO
-socket.on('room:player-joined', ({ player }: { player: import('@games/yip-yap-shared').YipYapPlayerDTO }) => {
+socket.on('room:player-joined', ({ player }: { player: YipYapPlayerDTO }) => {
   useGameStore.setState((s) => (s.room ? { room: { ...s.room, players: [...s.room.players, player] } } : {}));
 });
-socket.on(
-  'room:player-left',
-  ({ hostId, players }: { hostId: string; players: import('@games/yip-yap-shared').YipYapPlayerDTO[] }) => {
-    useGameStore.setState((s) => (s.room ? { room: { ...s.room, hostId, players } } : {}));
-  },
-);
+socket.on('room:player-left', ({ hostId, players }: { hostId: string; players: YipYapPlayerDTO[] }) => {
+  useGameStore.setState((s) => (s.room ? { room: { ...s.room, hostId, players } } : {}));
+});
 socket.on('room:player-disconnected', ({ playerId: pid }: { playerId: string }) => {
   useGameStore.setState((s) => {
     if (!s.room) return {};
     return { room: { ...s.room, players: s.room.players.map((p) => (p.id === pid ? { ...p, connected: false } : p)) } };
   });
 });
-socket.on('room:player-reconnected', ({ playerId: pid }: { playerId: string }) => {
-  useGameStore.setState((s) => {
-    if (!s.room) return {};
-    return { room: { ...s.room, players: s.room.players.map((p) => (p.id === pid ? { ...p, connected: true } : p)) } };
-  });
+// The roster, not a patch by id: a player who left mid game and rejoins is no longer in the local list
+socket.on('room:player-reconnected', ({ players }: { players: YipYapPlayerDTO[] }) => {
+  useGameStore.setState((s) => (s.room ? { room: { ...s.room, players } } : {}));
 });
 socket.on('room:host-updated', ({ hostId }: { hostId: string }) => {
   useGameStore.setState((s) => (s.room ? { room: { ...s.room, hostId } } : {}));
 });
 
-// Lobby — team / settings updates re-emit player roster + settings
-socket.on('team:updated', ({ players }: { players: import('@games/yip-yap-shared').YipYapPlayerDTO[] }) => {
-  useGameStore.setState((s) => (s.room ? { room: { ...s.room, players } } : {}));
-});
-socket.on('settings:updated', ({ settings }: { settings: import('@games/yip-yap-shared').YipYapSettings }) => {
+// Lobby settings updates
+socket.on(YipYapEvent.SettingsUpdated, ({ settings }: SettingsUpdatedPayload) => {
   useGameStore.setState((s) => (s.room ? { room: { ...s.room, settings } } : {}));
 });
 
 socket.on('room:error', ({ message }: { message: string }) => {
   if (autoReconnecting.current) {
     clearAutoReconnecting();
+    const { roomCode } = useGameStore.getState();
     if (message === 'Room not found') {
-      localStorage.removeItem(SESSION_KEY);
+      clearSession();
+      if (roomCode) returnHome({ message: 'Your game room has expired.', roomCode: null });
+      return;
+    }
+    // A rejoin refused mid game (kicked until the lobby) must not leave a stale game screen behind
+    if (roomCode) {
+      returnHome({ message, roomCode });
       return;
     }
   }
@@ -173,27 +200,37 @@ socket.on('room:error', ({ message }: { message: string }) => {
 });
 
 // YipYap game events
-socket.on(YipYapEvent.RoundStarted, ({ public: pub, private: priv }: RoundStartedPayload) => {
+socket.on(YipYapEvent.RoundStarted, ({ public: pub, private: priv, players, roundsPlayed }: RoundStartedPayload) => {
   useGameStore.setState((s) => ({
     publicRound: pub,
     privateRound: priv,
     reveal: null,
-    room: s.room ? { ...s.room, phase: YipYapPhase.ROUND, round: pub, reveal: null } : s.room,
+    readyIds: [],
+    room: s.room
+      ? { ...s.room, phase: YipYapPhase.ROUND, round: pub, reveal: null, readyIds: [], players, roundsPlayed }
+      : s.room,
   }));
 });
 
-socket.on(YipYapEvent.RoundUpdated, ({ public: pub }: RoundUpdatedPayload) => {
+socket.on(YipYapEvent.RoundUpdated, ({ public: pub, players }: RoundUpdatedPayload) => {
   useGameStore.setState((s) => ({
     publicRound: pub,
-    room: s.room ? { ...s.room, round: pub } : s.room,
+    room: s.room ? { ...s.room, round: pub, players } : s.room,
   }));
 });
 
-socket.on(YipYapEvent.RoundEnded, ({ reveal }: RoundEndedPayload) => {
+socket.on(YipYapEvent.RoundEnded, ({ reveal, players }: RoundEndedPayload) => {
   useGameStore.setState((s) => ({
     reveal,
-    room: s.room ? { ...s.room, phase: YipYapPhase.GAME_OVER, reveal } : s.room,
+    publicRound: null,
+    privateRound: null,
+    readyIds: [],
+    room: s.room ? { ...s.room, phase: YipYapPhase.GAME_OVER, round: null, reveal, readyIds: [], players } : s.room,
   }));
+});
+
+socket.on(YipYapEvent.ReadyUpdated, ({ readyIds }: ReadyUpdatedPayload) => {
+  useGameStore.setState((s) => ({ readyIds, room: s.room ? { ...s.room, readyIds } : s.room }));
 });
 
 socket.on(YipYapEvent.NewRound, () => {
@@ -201,6 +238,7 @@ socket.on(YipYapEvent.NewRound, () => {
     publicRound: null,
     privateRound: null,
     reveal: null,
-    room: s.room ? { ...s.room, phase: YipYapPhase.LOBBY, round: null, reveal: null } : s.room,
+    readyIds: [],
+    room: s.room ? { ...s.room, phase: YipYapPhase.LOBBY, round: null, reveal: null, readyIds: [] } : s.room,
   }));
 });

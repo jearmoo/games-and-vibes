@@ -2,8 +2,8 @@
 # Build context must be the monorepo root (~/games/)
 # Landing page is a static SPA served by a simple Node server
 
-FROM node:20-alpine AS build
-RUN npm install -g pnpm
+FROM node:22-alpine AS build
+RUN corepack enable
 WORKDIR /app
 
 COPY pnpm-workspace.yaml package.json pnpm-lock.yaml tsconfig.base.json ./
@@ -21,7 +21,7 @@ ENV VITE_GA_ID=$GA_MEASUREMENT_ID
 RUN pnpm --filter @games/landing build
 
 # Stage 2: Serve with lightweight static server
-FROM node:20-alpine
+FROM node:22-alpine
 ARG GIT_COMMIT=unknown
 LABEL org.opencontainers.image.revision=$GIT_COMMIT
 RUN --mount=type=cache,target=/root/.npm \

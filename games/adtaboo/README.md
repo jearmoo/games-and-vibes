@@ -1,6 +1,6 @@
 # Adversarial Taboo
 
-A real-time multiplayer party game where teams take turns giving clues while the opposing team sets the forbidden words. Unlike classic Taboo where taboo words come on printed cards, in Adversarial Taboo the opposing team *chooses* which words are forbidden — making every round a strategic battle.
+A real-time multiplayer party game where teams take turns giving clues while the opposing team sets the forbidden words. Unlike classic Taboo where taboo words come on printed cards, in Adversarial Taboo the opposing team _chooses_ which words are forbidden — making every round a strategic battle.
 
 ## How to Play
 
@@ -8,7 +8,7 @@ A real-time multiplayer party game where teams take turns giving clues while the
 2. **Split into two teams** (2+ players each) and assign a **Taboo Master** per team
 3. Each round has a **parallel setup** phase where both teams work simultaneously:
    - Each Taboo Master sees the 5 words the opposing team will clue
-   - They set up to 20 taboo words the opposing clue-giver can't say
+   - They set exactly as many taboo words as the Max taboo words setting (20 by default) that the opposing clue-giver can't say
    - They also pick their own team's clue-giver
    - Both TMs lock in when ready
 4. Teams then clue in order (Team A, then Team B):
@@ -30,19 +30,19 @@ A real-time multiplayer party game where teams take turns giving clues while the
 - **Help button** (?) — Available on every screen, explains the game and roles
 - **Round history** (clock icon) — Review completed rounds: words clued, taboo words, buzzes, and score breakdowns per team
 - **Reconnection** — Players who disconnect can rejoin with the same name; game state is fully restored
-- **Host & TM resilience** — Both host and Taboo Master are immediately reassigned if a player disconnects
+- **Host & TM resilience** — Host passes to a connected player when the host disconnects or leaves; the Taboo Master role passes to a connected teammate when the TM is kicked or leaves mid game
 - **Taboo Master reassignment** — Can be changed mid-game via the expandable roster in the score bar
 
 ## Configuration
 
 Game settings are configurable by the host in the lobby:
 
-| Setting | Default | Range |
-|---------|---------|-------|
-| Rounds | 3 | 1-5 |
-| Timer (seconds) | 60 | 10-600 |
-| Words per turn | 5 | 1-10 |
-| Max taboo words | 20 | 5-30 |
+| Setting         | Default   | Range            |
+| --------------- | --------- | ---------------- |
+| Rounds          | Unlimited | 1-5 or unlimited |
+| Timer (seconds) | 60        | 10-600           |
+| Words per turn  | 5         | 1-10             |
+| Max taboo words | 20        | 5-30             |
 
 ## Development
 
@@ -68,8 +68,8 @@ adtaboo/
 │       ├── index.ts            # Express + Socket.IO entry point
 │       ├── AdtabooRoom.ts      # Game state machine (extends BaseRoom)
 │       ├── AdtabooRoom.test.ts # Unit tests
-│       ├── handlers.ts       # Socket.IO game handler orchestrator
-│       └── words/            # Word provider (randomwordgenerator.com)
+│       ├── handlers/         # Socket.IO handlers (lobby, setup, game, departure)
+│       └── words/            # Word fetcher (word-providers charadesProvider)
 ├── client/
 │   └── src/
 │       ├── App.tsx           # Phase-based screen routing

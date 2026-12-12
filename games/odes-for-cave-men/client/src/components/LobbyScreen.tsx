@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { useGameStore, useIsHost, useMyPlayer, useTeamName } from '../store';
 import type { TeamId } from '@games/odes-for-cave-men-shared';
-import { ConfirmModal, RoomQrButton } from '@games/client-core';
+import { ConfirmModal, RoomQrButton, fadeInMotion } from '@games/client-core';
 import { socket } from '../socket';
 import {
   DndContext,
@@ -16,6 +16,7 @@ import {
   type DragStartEvent,
   type DragEndEvent,
 } from '@dnd-kit/core';
+import { motion } from 'motion/react';
 
 export default function LobbyScreen() {
   const roomCode = useGameStore((s) => s.roomCode);
@@ -28,7 +29,9 @@ export default function LobbyScreen() {
   const teamA = players.filter((p) => p.team === 'A');
   const teamB = players.filter((p) => p.team === 'B');
   const unassigned = players.filter((p) => !p.team);
-  const canStart = teamA.length >= 2 && teamB.length >= 2;
+  // Matches the server: only connected players count toward the two per team minimum
+  const connectedCount = (team: typeof teamA) => team.filter((p) => p.connected).length;
+  const canStart = connectedCount(teamA) >= 2 && connectedCount(teamB) >= 2;
   const [starting, setStarting] = useState(false);
 
   const [timerInput, setTimerInput] = useState(String(settings.timerSeconds));
@@ -73,7 +76,7 @@ export default function LobbyScreen() {
   const settingsSummary = `${settings.rounds ?? '∞'} rds · ${settings.timerSeconds}s`;
 
   const content = (
-    <div className="h-full flex flex-col p-4 gap-2 animate-fade-in overflow-y-auto">
+    <motion.div {...fadeInMotion} className="h-full flex flex-col p-4 gap-2 overflow-y-auto">
       {/* Compact header row 1: room code + identity */}
       <div className="flex items-center justify-between">
         <div
@@ -185,7 +188,7 @@ export default function LobbyScreen() {
           onClose={() => setShowSettings(false)}
         />
       )}
-    </div>
+    </motion.div>
   );
 
   return (
@@ -464,7 +467,7 @@ function TeamColumn({
           message="They'll be removed from the room."
           confirmLabel="Kick"
           cancelLabel="Cancel"
-          confirmClass="btn-team-b"
+          destructive
           onConfirm={() => {
             socket.emit('player:kick', { targetId: confirmKickId });
             setConfirmKickId(null);
@@ -527,8 +530,9 @@ function CaveSettingsModal({
       onClick={onClose}
     >
       <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" />
-      <div
-        className="relative glass-card rounded-2xl border border-white/10 max-w-xs w-full p-6 animate-fade-in"
+      <motion.div
+        {...fadeInMotion}
+        className="relative glass-card rounded-2xl border border-white/10 max-w-xs w-full p-6"
         onClick={(e) => e.stopPropagation()}
       >
         <div
@@ -584,7 +588,7 @@ function CaveSettingsModal({
         >
           Done
         </button>
-      </div>
+      </motion.div>
     </div>,
     document.body,
   );

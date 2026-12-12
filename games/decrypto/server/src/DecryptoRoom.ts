@@ -547,7 +547,7 @@ export class DecryptoRoom extends BaseRoom<DecryptoPlayer> {
     }, remainingMs);
   }
 
-  resetToLobby(): void {
+  protected onResetToLobby(): void {
     for (const [id, player] of this.players) {
       if (player.removed) this.players.delete(id);
     }

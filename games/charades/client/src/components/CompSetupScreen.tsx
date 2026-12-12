@@ -1,24 +1,26 @@
 import { useState } from 'react';
 import { motion } from 'motion/react';
 import { useCharadesStore } from '../store';
+import LoadError from './LoadError';
 
 const TIMER_OPTIONS = [30, 45, 60, 90, 120];
 
 export default function CompSetupScreen() {
-  const { teams, timerDuration, setTeamName, setTimerDuration, startGame, resetAll } = useCharadesStore();
+  const { teams, timerDuration, error, setTeamName, setTimerDuration, startRound, resetAll } = useCharadesStore();
   const [startingTeam, setStartingTeam] = useState(0);
   const [starting, setStarting] = useState(false);
 
   const handleStart = async () => {
     setStarting(true);
-    await startGame(startingTeam);
+    const started = await startRound(startingTeam);
+    if (!started) setStarting(false);
   };
 
   return (
     <div className="h-full flex flex-col p-6">
       <button
         onClick={resetAll}
-        className="text-gray-500 text-sm hover:text-gray-300 transition-colors self-start mb-6"
+        className="text-gray-500 text-sm hover:text-gray-300 transition-colors self-start p-3 -mx-3 -mt-3 mb-3"
       >
         &larr; Back
       </button>
@@ -65,7 +67,7 @@ export default function CompSetupScreen() {
               <button
                 key={i}
                 onClick={() => setStartingTeam(i)}
-                className={`py-3 rounded-xl font-semibold transition-all ${
+                className={`py-3 rounded-xl font-semibold transition-all break-words ${
                   startingTeam === i
                     ? `${i === 0 ? 'btn-team1' : 'btn-team2'} text-white`
                     : 'glass-card text-gray-400 hover:text-white'
@@ -85,6 +87,7 @@ export default function CompSetupScreen() {
         >
           {starting ? 'Loading...' : 'Start Game'}
         </motion.button>
+        {error && <LoadError message={error} />}
       </div>
     </div>
   );

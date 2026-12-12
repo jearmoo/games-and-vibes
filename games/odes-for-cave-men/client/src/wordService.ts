@@ -3,10 +3,8 @@ export interface CaveWord {
   word3: string;
 }
 
-const API_BASE = '';
-
 async function fetchWords(count: number): Promise<CaveWord[]> {
-  const res = await fetch(`${API_BASE}/api/words?count=${count}`);
+  const res = await fetch(`/api/words?count=${count}`);
   if (!res.ok) throw new Error('Failed to fetch words');
   return res.json();
 }

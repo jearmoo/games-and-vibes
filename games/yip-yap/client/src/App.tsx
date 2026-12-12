@@ -1,6 +1,6 @@
 import { Component, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { KickedScreen, ReconnectBanner, ErrorToast } from '@games/client-core';
+import { KickedScreen, ReconnectBanner, ErrorToast, useWakeLock } from '@games/client-core';
 import { YipYapPhase } from '@games/yip-yap-shared';
 import { useGameStore, usePhase } from './store';
 import HomeScreen from './components/HomeScreen';
@@ -8,12 +8,15 @@ import LobbyScreen from './components/LobbyScreen';
 import RoundScreen from './components/RoundScreen';
 import GameOverScreen from './components/GameOverScreen';
 
+const dismissError = () => useGameStore.setState({ error: null });
+
 export default function App() {
   const phase = usePhase();
   const connected = useGameStore((s) => s.connected);
   const error = useGameStore((s) => s.error);
   const roomCode = useGameStore((s) => s.roomCode);
   const kickReason = useGameStore((s) => s.kickReason);
+  useWakeLock(phase === YipYapPhase.ROUND);
 
   if (kickReason) {
     return <KickedScreen reason={kickReason} onReturn={() => useGameStore.setState({ kickReason: null })} />;
@@ -32,14 +35,14 @@ export default function App() {
       <>
         <HomeScreen />
         <ReconnectBanner visible={!connected} />
-        <ErrorToast message={error} onDismiss={() => useGameStore.setState({ error: null })} />
       </>
     );
   }
 
   return (
     <div className="h-full flex flex-col">
-      <div className="flex-1 min-h-0 overflow-auto">
+      {/* The one scroll container. Safe areas: top and sides here, the bottom inside each screen's BottomBar */}
+      <div className="flex-1 min-h-0 overflow-y-auto pt-[env(safe-area-inset-top)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]">
         <AnimatePresence mode="wait">
           <motion.div
             key={phase}
@@ -47,14 +50,14 @@ export default function App() {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.2 }}
-            className="h-full"
+            className="min-h-full flex flex-col"
           >
             <ScreenRouter phase={phase} />
           </motion.div>
         </AnimatePresence>
       </div>
       <ReconnectBanner visible={!connected} />
-      <ErrorToast message={error} onDismiss={() => useGameStore.setState({ error: null })} />
+      <ErrorToast message={error} onDismiss={dismissError} />
     </div>
   );
 }

@@ -1,50 +1,54 @@
-import { clientLogger } from '@games/client-core';
+import { clearSession, clientLogger, saveSession } from '@games/client-core';
 import {
   TwoRoomsEvent,
   type GameStartedPayload,
-  type RolesUpdatedPayload,
   type TwoRoomsPlayerDTO,
-  type TwoRoomsRejoinGame,
   type TwoRoomsRoomDTO,
+  type UpdateRolesPayload,
 } from '@games/two-rooms-and-a-boom-shared';
 import { SESSION_KEY } from './constants';
-import { socket } from './socket';
+import { autoReconnecting, clearAutoReconnecting, reconnectExpired, socket } from './socket';
 import { useGameStore } from './store';
 
 const log = clientLogger;
 
-function saveSession(roomCode: string, playerId: string, playerName: string): void {
-  try {
-    localStorage.setItem(SESSION_KEY, JSON.stringify({ roomCode, playerId, playerName }));
-  } catch {
-    /* ignore quota / private-mode errors */
-  }
+/** Drop the room and land on the home screen with a message, keeping the connection state and the saved name. */
+function returnHome({ kickReason, error }: { kickReason?: string; error?: string }): void {
+  clearSession(SESSION_KEY);
+  useGameStore.getState().reset();
+  useGameStore.setState({ kickReason: kickReason ?? null, error: error ?? null });
+  window.history.replaceState(null, '', '/');
 }
 
-function clearSession(): void {
-  try {
-    localStorage.removeItem(SESSION_KEY);
-  } catch {
-    /* ignore */
-  }
-}
-
-socket.on('connect', () => useGameStore.getState().setConnected(true));
+socket.on('connect', () => {
+  useGameStore.getState().setConnected(true);
+  if (!reconnectExpired.current) return;
+  // createSocket already dropped the saved session and skipped the rejoin. Only a player who was in a room needs telling.
+  reconnectExpired.current = false;
+  if (!useGameStore.getState().roomCode) return;
+  returnHome({ error: 'You were disconnected too long. Please rejoin.' });
+});
 socket.on('disconnect', () => useGameStore.getState().setConnected(false));
 
+// Both end this connection for good; the KickedScreen reconnects when the player goes back home.
 socket.on('session:taken-over', () => {
-  clearSession();
-  useGameStore.getState().reset();
-  useGameStore.getState().setKickReason('You opened this room in another tab or device.');
+  socket.disconnect();
+  returnHome({ kickReason: 'You opened this room in another tab or device.' });
 });
 
 socket.on('room:kicked', () => {
-  clearSession();
-  useGameStore.getState().reset();
-  useGameStore.getState().setKickReason('You were removed from the room by the host.');
+  socket.disconnect();
+  returnHome({ kickReason: 'You were removed from the room by the host.' });
 });
 
 socket.on('room:error', ({ message }: { message: string }) => {
+  if (autoReconnecting.current) {
+    clearAutoReconnecting();
+    if (message === 'Room not found') {
+      returnHome({ error: 'Your game room has expired.' });
+      return;
+    }
+  }
   useGameStore.getState().setError(message);
 });
 
@@ -52,25 +56,28 @@ function applyJoin(payload: {
   roomCode: string;
   playerId: string;
   room: TwoRoomsRoomDTO;
-  game?: TwoRoomsRejoinGame | null;
+  game?: GameStartedPayload | null;
 }): void {
   const { roomCode, playerId, room, game } = payload;
   const playerName = useGameStore.getState().playerName || room.players.find((p) => p.id === playerId)?.name || '';
-  saveSession(roomCode, playerId, playerName);
+  saveSession(SESSION_KEY, { roomCode, playerId, playerName });
   useGameStore.setState({
     roomCode,
     playerId,
     room,
     playerName,
     myRole: game?.role ?? null,
-    composition: game?.composition ?? room.composition ?? [],
     error: null,
   });
+  window.history.replaceState(null, '', `/${roomCode}`);
 }
 
 socket.on('room:created', applyJoin);
 socket.on('room:joined', applyJoin);
-socket.on('room:rejoined', applyJoin);
+socket.on('room:rejoined', (payload) => {
+  clearAutoReconnecting();
+  applyJoin(payload);
+});
 socket.on('room:mid-game-joined', applyJoin);
 
 socket.on('room:player-joined', ({ player }: { player: TwoRoomsPlayerDTO }) => {
@@ -101,7 +108,7 @@ socket.on('room:host-updated', ({ hostId }: { hostId: string }) => {
   useGameStore.setState((s) => (s.room ? { room: { ...s.room, hostId } } : {}));
 });
 
-socket.on(TwoRoomsEvent.RolesUpdated, ({ selectedItemIds }: RolesUpdatedPayload) => {
+socket.on(TwoRoomsEvent.RolesUpdated, ({ selectedItemIds }: UpdateRolesPayload) => {
   useGameStore.setState((s) =>
     s.room ? { room: { ...s.room, settings: { ...s.room.settings, selectedItemIds } } } : {},
   );
@@ -109,17 +116,15 @@ socket.on(TwoRoomsEvent.RolesUpdated, ({ selectedItemIds }: RolesUpdatedPayload)
 
 socket.on(TwoRoomsEvent.GameStarted, ({ phase, role, assignedCount, composition }: GameStartedPayload) => {
   useGameStore.setState((s) =>
-    s.room
-      ? { room: { ...s.room, phase, assignedCount, composition }, myRole: role, composition }
-      : { myRole: role, composition },
+    s.room ? { room: { ...s.room, phase, assignedCount, composition }, myRole: role } : { myRole: role },
   );
 });
 
 socket.on(TwoRoomsEvent.BackToLobby, () => {
   useGameStore.setState((s) =>
     s.room
-      ? { room: { ...s.room, phase: 'lobby', assignedCount: 0, composition: [] }, myRole: null, composition: [] }
-      : { myRole: null, composition: [] },
+      ? { room: { ...s.room, phase: 'lobby', assignedCount: 0, composition: [] }, myRole: null }
+      : { myRole: null },
   );
 });
 

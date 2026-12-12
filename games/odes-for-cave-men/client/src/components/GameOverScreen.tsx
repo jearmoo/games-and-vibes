@@ -1,6 +1,9 @@
-import { useEffect, useRef } from 'react';
-import { useGameStore, useTeamPlayers, useIsHost, SESSION_KEY } from '../store';
+import { useEffect, useRef, useState } from 'react';
+import { ConfirmModal, fadeInMotion, scorePopMotion } from '@games/client-core';
+import { useGameStore, useTeamPlayers, useIsHost } from '../store';
 import { socket } from '../socket';
+import { leaveRoom } from '../leaveRoom';
+import { motion } from 'motion/react';
 
 function Confetti({ color }: { color: 'A' | 'B' }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -59,13 +62,15 @@ function Confetti({ color }: { color: 'A' | 'B' }) {
 
 export default function GameOverScreen() {
   const scores = useGameStore((s) => s.scores);
+  const teamNames = useGameStore((s) => s.teamNames);
   const winner = scores.A > scores.B ? 'A' : scores.B > scores.A ? 'B' : null;
   const isHost = useIsHost();
   const teamA = useTeamPlayers('A');
   const teamB = useTeamPlayers('B');
+  const [confirmLeave, setConfirmLeave] = useState(false);
 
   return (
-    <div className="h-full flex flex-col items-center justify-center p-6 gap-8 animate-fade-in">
+    <motion.div {...fadeInMotion} className="h-full flex flex-col items-center justify-center p-6 gap-8">
       {/* Background effect + confetti */}
       <div className="fixed inset-0 pointer-events-none">
         {winner === 'A' && <div className="absolute inset-0 bg-amber-500/15" />}
@@ -73,7 +78,7 @@ export default function GameOverScreen() {
       </div>
       {winner && <Confetti color={winner} />}
 
-      <div className="text-center relative z-10 animate-score-pop">
+      <motion.div {...scorePopMotion} className="text-center relative z-10">
         <h1
           className="font-display text-4xl text-white tracking-wider mb-2"
           style={{
@@ -82,19 +87,18 @@ export default function GameOverScreen() {
               : undefined,
           }}
         >
-          {winner ? `Team ${winner} Wins!` : "It's a Tie!"}
+          {winner ? `${teamNames[winner]} Wins!` : "It's a Tie!"}
         </h1>
-      </div>
+      </motion.div>
 
-      <div className="flex gap-10 text-center relative z-10">
-        <div className={`transition-all ${winner === 'A' ? 'scale-110' : winner === 'B' ? 'opacity-50' : ''}`}>
-          <div className="text-amber-400 font-display text-sm tracking-wider">Team A</div>
-          <div className="font-display text-5xl text-white mt-1">{scores.A}</div>
+      {/* Final score is in the header; the body lists who played */}
+      <div className="flex gap-10 text-center relative z-10 max-w-full">
+        <div className={`min-w-0 transition-all ${winner === 'B' ? 'opacity-50' : ''}`}>
+          <div className="text-amber-400 font-display text-sm tracking-wider break-words">{teamNames.A}</div>
           <div className="text-gray-600 text-xs mt-2">{teamA.map((p) => p.name).join(', ')}</div>
         </div>
-        <div className={`transition-all ${winner === 'B' ? 'scale-110' : winner === 'A' ? 'opacity-50' : ''}`}>
-          <div className="text-emerald-400 font-display text-sm tracking-wider">Team B</div>
-          <div className="font-display text-5xl text-white mt-1">{scores.B}</div>
+        <div className={`min-w-0 transition-all ${winner === 'A' ? 'opacity-50' : ''}`}>
+          <div className="text-emerald-400 font-display text-sm tracking-wider break-words">{teamNames.B}</div>
           <div className="text-gray-600 text-xs mt-2">{teamB.map((p) => p.name).join(', ')}</div>
         </div>
       </div>
@@ -112,17 +116,24 @@ export default function GameOverScreen() {
           <div className="text-center text-gray-600 text-xs py-2">Waiting for host...</div>
         )}
         <button
-          onClick={() => {
-            socket.emit('room:leave');
-            useGameStore.getState().reset();
-            localStorage.removeItem(SESSION_KEY);
-            window.history.replaceState(null, '', '/');
-          }}
+          onClick={() => setConfirmLeave(true)}
           className="w-full py-3 text-gray-500 hover:text-white transition-colors text-sm"
         >
           Leave Room
         </button>
       </div>
-    </div>
+
+      {confirmLeave && (
+        <ConfirmModal
+          destructive
+          title="Leave the room?"
+          message="You will not be in the next game. You can rejoin with the room code."
+          confirmLabel="Leave"
+          cancelLabel="Stay"
+          onConfirm={leaveRoom}
+          onCancel={() => setConfirmLeave(false)}
+        />
+      )}
+    </motion.div>
   );
 }

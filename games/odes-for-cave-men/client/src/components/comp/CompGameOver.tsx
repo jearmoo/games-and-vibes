@@ -1,5 +1,7 @@
 import { useCompStore, useLeaderboard } from '../../compStore';
 import RoundCard from './RoundCard';
+import { motion } from 'motion/react';
+import { fadeInMotion } from '@games/client-core';
 
 export default function CompGameOver() {
   const roundHistory = useCompStore((s) => s.roundHistory);
@@ -9,7 +11,7 @@ export default function CompGameOver() {
   const winner = leaderboard.length > 0 ? leaderboard[0] : null;
 
   return (
-    <div className="h-full flex flex-col animate-fade-in">
+    <motion.div {...fadeInMotion} className="h-full flex flex-col">
       {/* Scrollable content */}
       <div className="flex-1 overflow-auto">
         <div className="flex flex-col items-center p-6 pt-12 gap-6">
@@ -88,6 +90,6 @@ export default function CompGameOver() {
           Play Again
         </button>
       </div>
-    </div>
+    </motion.div>
   );
 }

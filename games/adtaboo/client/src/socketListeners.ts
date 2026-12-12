@@ -30,7 +30,7 @@ socket.on('session:taken-over', () => {
   clearSession(SESSION_KEY);
   useGameStore.setState({
     ...initialState,
-    kickReason: "Someone else joined with your name. You've been disconnected from the room.",
+    kickReason: 'You opened this room on another tab or device.',
   });
   window.history.replaceState(null, '', '/');
 });
@@ -55,7 +55,7 @@ socket.on('room:created', ({ roomCode, playerId, room }) => {
     players: room.players,
     settings: room.settings,
     tabooMasters: room.tabooMasters,
-    teamNames: room.teamNames ?? { A: 'Team A', B: 'Team B' },
+    teamNames: room.teamNames,
     phase: 'LOBBY',
   });
   saveSession();
@@ -70,7 +70,7 @@ socket.on('room:joined', ({ roomCode, playerId, room }) => {
     players: room.players,
     settings: room.settings,
     tabooMasters: room.tabooMasters,
-    teamNames: room.teamNames ?? { A: 'Team A', B: 'Team B' },
+    teamNames: room.teamNames,
     phase: room.phase || 'LOBBY',
   });
   saveSession();
@@ -84,7 +84,7 @@ function hydrateGameState(room: any, game: any, playerId: string): Record<string
     players: room.players,
     settings: room.settings,
     tabooMasters: room.tabooMasters,
-    teamNames: room.teamNames ?? { A: 'Team A', B: 'Team B' },
+    teamNames: room.teamNames,
     phase: room.phase || 'LOBBY',
   };
   if (game) {
@@ -93,7 +93,7 @@ function hydrateGameState(room: any, game: any, playerId: string): Record<string
     update.scores = game.scores;
     update.timerEnd = game.timerEnd;
     update.turnResults = game.turnResults;
-    if (game.roundHistory) update.roundHistory = game.roundHistory;
+    update.roundHistory = game.roundHistory;
 
     const me = room.players.find((p: { id: string; team: string | null }) => p.id === playerId);
     const myTeam = me?.team as 'A' | 'B' | null;
@@ -138,7 +138,6 @@ function hydrateGameState(room: any, game: any, playerId: string): Record<string
       }));
       const isReview = game.phase === 'REVIEW_A' || game.phase === 'REVIEW_B';
       update.tabooWords = myTeam === cluingTeam && !isReview ? [] : challenge.tabooWords;
-      if (game.turnResults) update.turnResults = game.turnResults;
     }
   }
   return update;
@@ -165,7 +164,7 @@ socket.on('room:mid-game-joined', ({ roomCode, playerId, room }) => {
     players: room.players,
     settings: room.settings,
     tabooMasters: room.tabooMasters,
-    teamNames: room.teamNames ?? { A: 'Team A', B: 'Team B' },
+    teamNames: room.teamNames,
     phase: 'TEAM_SELECT',
   });
   saveSession();
@@ -191,14 +190,8 @@ socket.on('room:player-disconnected', ({ playerId: pid }) => {
     players: s.players.map((p) => (p.id === pid ? { ...p, connected: false } : p)),
   }));
 });
-socket.on('room:player-reconnected', ({ playerId: pid, players: updatedPlayers }) => {
-  if (updatedPlayers) {
-    useGameStore.setState({ players: updatedPlayers });
-  } else {
-    useGameStore.setState((s) => ({
-      players: s.players.map((p) => (p.id === pid ? { ...p, connected: true } : p)),
-    }));
-  }
+socket.on('room:player-reconnected', ({ players }) => {
+  useGameStore.setState({ players });
 });
 socket.on('room:host-updated', ({ hostId }) => {
   useGameStore.setState({ hostId });
@@ -357,7 +350,7 @@ socket.on('turn:transition', ({ phase, turnScore, scores, roundHistory }) => {
     phase,
     scores,
     turnResults: { ...s.turnResults, A: turnScore },
-    roundHistory: roundHistory ?? [],
+    roundHistory,
     cards: [],
     tabooWords: [],
     tabooBuzzes: {},
@@ -374,7 +367,7 @@ socket.on('round:ended', ({ phase, scores, round, turnResults, roundHistory }) =
     timerEnd: null,
     cluingTeam: null,
     activeCluingClueGiverId: null,
-    roundHistory: roundHistory ?? [],
+    roundHistory,
   });
 });
 
@@ -389,7 +382,7 @@ socket.on('game:reset', ({ room }) => {
     players: room.players,
     settings: room.settings,
     tabooMasters: room.tabooMasters,
-    teamNames: room.teamNames ?? { A: 'Team A', B: 'Team B' },
+    teamNames: room.teamNames,
     phase: 'LOBBY',
     roundHistory: [],
   });

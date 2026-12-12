@@ -122,7 +122,8 @@ export class RoomManager<T extends BaseRoom> {
     if (!entries) return;
 
     for (const entry of entries) {
-      const room = this.roomFromJSON(entry);
+      const room = this.parseRoom(entry);
+      if (!room) continue;
       this.rooms.set(room.code, room);
       for (const [pid] of room.players) {
         this.playerToRoom.set(pid, room.code);
@@ -131,9 +132,21 @@ export class RoomManager<T extends BaseRoom> {
     }
 
     logger.info('rooms', 'Restored rooms', {
-      rooms: entries.length,
+      rooms: this.rooms.size,
       players: this.playerToRoom.size,
     });
+  }
+
+  /** One bad saved room must not stop the rest from loading. */
+  private parseRoom(entry: object): T | null {
+    try {
+      const room = this.roomFromJSON(entry);
+      if (typeof room.code !== 'string' || !room.code) throw new Error('Restored room has no code');
+      return room;
+    } catch (err) {
+      logger.error('rooms', 'Skipped unreadable saved room', { error: String(err) });
+      return null;
+    }
   }
 
   destroy(): void {

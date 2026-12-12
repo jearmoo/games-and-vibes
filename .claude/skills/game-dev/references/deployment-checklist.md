@@ -12,8 +12,8 @@ Multi-stage build. Build context is always the monorepo root.
 ### Stage 1: Build
 
 ```dockerfile
-FROM node:20-alpine AS build
-RUN npm install -g pnpm
+FROM node:22-alpine AS build
+RUN corepack enable
 WORKDIR /app
 
 # Copy workspace config first (for Docker layer caching)
@@ -45,10 +45,10 @@ RUN pnpm --filter @games/<name>-client build
 ### Stage 2: Production
 
 ```dockerfile
-FROM node:20-alpine
+FROM node:22-alpine
 ARG GIT_COMMIT=unknown
 LABEL org.opencontainers.image.revision=$GIT_COMMIT
-RUN npm install -g pnpm
+RUN corepack enable
 WORKDIR /app
 
 # Only copy package.jsons needed for production install
@@ -73,6 +73,7 @@ CMD ["node", "dist/index.js"]
 ```
 
 Key details:
+
 - Client build output goes to `games/<name>/server/public` — Express serves it as static files
 - Production stage does NOT include `client-core` or `client/` — only the built assets
 - The `GIT_COMMIT` label enables the deploy script to skip rebuilds when already current
@@ -85,30 +86,30 @@ Key details:
 Add a new service entry:
 
 ```yaml
-  <name>:
-    build:
-      context: .
-      dockerfile: games/<name>/Dockerfile
-      args:
-        GA_MEASUREMENT_ID: ${GA_MEASUREMENT_ID:-}
-        GIT_COMMIT: ${GIT_COMMIT:-unknown}
-    env_file: .env
-    container_name: <name>
-    restart: unless-stopped
-    stop_grace_period: 30s
-    ports:
-      - "<port>:<port>"
-    volumes:
-      - ./games/<name>/data:/data
-    environment:
-      - NODE_ENV=production
-      - PORT=<port>
-      - LOG_LEVEL=info
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "5"
+<name>:
+  build:
+    context: .
+    dockerfile: games/<name>/Dockerfile
+    args:
+      GA_MEASUREMENT_ID: ${GA_MEASUREMENT_ID:-}
+      GIT_COMMIT: ${GIT_COMMIT:-unknown}
+  env_file: .env
+  container_name: <name>
+  restart: unless-stopped
+  stop_grace_period: 30s
+  ports:
+    - '<port>:<port>'
+  volumes:
+    - ./games/<name>/data:/data
+  environment:
+    - NODE_ENV=production
+    - PORT=<port>
+    - LOG_LEVEL=info
+  logging:
+    driver: json-file
+    options:
+      max-size: '10m'
+      max-file: '5'
 ```
 
 Create the data directory: `mkdir -p games/<name>/data`
@@ -120,8 +121,8 @@ Create the data directory: `mkdir -p games/<name>/data`
 Add a Docker build step in the `docker` job:
 
 ```yaml
-      - name: Build <name> image
-        run: docker build -f games/<name>/Dockerfile -t <name> .
+- name: Build <name> image
+  run: docker build -f games/<name>/Dockerfile -t <name> .
 ```
 
 ## 4. Cloudflared Tunnel
@@ -138,11 +139,13 @@ Restart the tunnel after updating config.
 ## 5. DNS
 
 Add a CNAME record:
+
 - `<name>.jerpi.org` -> tunnel CNAME (same as other subdomains)
 
 ## 6. Root Package.json
 
 Add dev script:
+
 ```json
 "dev:<name>": "concurrently \"pnpm --filter @games/<name>-server dev\" \"pnpm --filter @games/<name>-client dev\""
 ```
@@ -169,14 +172,6 @@ git push origin main  # CI runs, then deploy webhook triggers
 
 ## Port Registry
 
-Keep this updated as games are added:
+Add the new game to the root `CLAUDE.md` list and to the bot-engine file.
 
-| Port | Service | Subdomain |
-|------|---------|-----------|
-| 3000 | landing | games.jerpi.org |
-| 4040 | adtaboo | adtaboo.jerpi.org |
-| 4050 | charades | charades.jerpi.org |
-| 4060 | odes-for-cave-men | odes.jerpi.org |
-| 4070 | yip-yap | yipyap.jerpi.org |
-| 4080 | two-rooms-and-a-boom | boom.jerpi.org |
-| 4090 | decrypto | decrypto.jerpi.org |
+Ports and subdomains: see the Deployment section of the root `CLAUDE.md` (bot ports live in `packages/bot-engine/src/game-server-ports.ts`).

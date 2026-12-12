@@ -4,14 +4,25 @@ import type { TeamId } from '@games/adtaboo-shared';
 import { GamePhase } from '@games/adtaboo-shared';
 import { AdtabooRoom } from '../AdtabooRoom.js';
 import { buildGameState } from '../buildGameState.js';
-import { emitSetupCards } from './setupHandlers.js';
+import { emitSetupCards, broadcastTabooMasters } from './setupHandlers.js';
+
+function isTeamOrNone(value: unknown): value is TeamId | null {
+  return value === 'A' || value === 'B' || value === null;
+}
+
+/** Settings arrive as whole numbers; anything else is ignored. */
+function isWholeNumber(value: unknown): value is number {
+  return Number.isInteger(value);
+}
 
 /** Taboo-specific lobby handlers (game:start, taboo-master:set, settings:update, team:join) */
 export function registerAdtabooLobbyHandlers(ctx: SocketContext<AdtabooRoom>) {
   const { io, socket, rooms, metrics } = ctx;
 
   // Any player joins/switches/leaves a team
-  socket.on('team:join', ({ team }: { team: TeamId | null }) => {
+  socket.on('team:join', (payload: { team: TeamId | null }) => {
+    if (!isTeamOrNone(payload?.team)) return;
+    const { team } = payload;
     const playerId = ctx.getPlayerId();
     if (!playerId) return;
     const room = rooms.getRoomForPlayer(playerId);
@@ -25,10 +36,8 @@ export function registerAdtabooLobbyHandlers(ctx: SocketContext<AdtabooRoom>) {
     // During active games, only allow unassigned mid-game joiners to pick a team
     if (room.isGameActive() && oldTeam) return;
 
-    if (oldTeam) socket.leave(`${room.code}:team${oldTeam}`);
     player.team = team;
     room.touch();
-    if (team) socket.join(`${room.code}:team${team}`);
 
     // Clear TM if player was TM of their old team
     if (oldTeam && room.tabooMasters[oldTeam] === playerId) {
@@ -49,7 +58,9 @@ export function registerAdtabooLobbyHandlers(ctx: SocketContext<AdtabooRoom>) {
   });
 
   // Host assigns/unassigns a player to a team
-  socket.on('team:assign', ({ team, targetPlayerId }: { team: TeamId | null; targetPlayerId: string }) => {
+  socket.on('team:assign', (payload: { team: TeamId | null; targetPlayerId: string }) => {
+    if (!isTeamOrNone(payload?.team) || typeof payload.targetPlayerId !== 'string') return;
+    const { team, targetPlayerId } = payload;
     const playerId = ctx.getPlayerId();
     if (!playerId) return;
     const room = rooms.getRoomForPlayer(playerId);
@@ -60,15 +71,10 @@ export function registerAdtabooLobbyHandlers(ctx: SocketContext<AdtabooRoom>) {
 
     const oldTeam = target.team;
     if (oldTeam === team) return;
+    // Same rule as team:join: mid game, only players without a team can be placed
+    if (room.isGameActive() && oldTeam) return;
     target.team = team;
     room.touch();
-
-    // Update socket rooms for the target player
-    const targetSocket = io.sockets.sockets.get(target.socketId);
-    if (targetSocket) {
-      if (oldTeam) targetSocket.leave(`${room.code}:team${oldTeam}`);
-      if (team) targetSocket.join(`${room.code}:team${team}`);
-    }
 
     // Clear TM if player was TM of their old team
     if (oldTeam && room.tabooMasters[oldTeam] === targetPlayerId) {
@@ -81,25 +87,29 @@ export function registerAdtabooLobbyHandlers(ctx: SocketContext<AdtabooRoom>) {
 
     // Mid-game joiner picked a team — send them full game state
     if (room.isGameActive() && team) {
-      targetSocket?.emit('room:mid-game-ready', {
+      io.sockets.sockets.get(target.socketId)?.emit('room:mid-game-ready', {
         game: buildGameState(room, targetPlayerId),
         room: room.toDTO(),
       });
     }
   });
 
-  socket.on('team-names:update', ({ teamNames }: { teamNames: { A?: string; B?: string } }) => {
+  socket.on('team-names:update', (payload: { teamNames: { A?: string; B?: string } }) => {
+    const teamNames = payload?.teamNames;
+    if (!teamNames || typeof teamNames !== 'object') return;
     const playerId = ctx.getPlayerId();
     if (!playerId) return;
     const room = rooms.getRoomForPlayer(playerId);
     if (!room || room.hostId !== playerId || room.isGameActive()) return;
-    if (teamNames.A !== undefined) room.teamNames.A = teamNames.A.trim().slice(0, 20) || 'Team A';
-    if (teamNames.B !== undefined) room.teamNames.B = teamNames.B.trim().slice(0, 20) || 'Team B';
+    if (typeof teamNames.A === 'string') room.teamNames.A = teamNames.A.trim().slice(0, 20) || 'Team A';
+    if (typeof teamNames.B === 'string') room.teamNames.B = teamNames.B.trim().slice(0, 20) || 'Team B';
     io.to(room.code).emit('team-names:updated', { teamNames: room.teamNames });
     logger.debug('room', 'Team names updated', { room: room.code, teamNames: room.teamNames });
   });
 
-  socket.on('taboo-master:set', ({ team, masterId }: { team: TeamId; masterId: string }) => {
+  socket.on('taboo-master:set', (payload: { team: TeamId; masterId: string }) => {
+    if ((payload?.team !== 'A' && payload?.team !== 'B') || typeof payload.masterId !== 'string') return;
+    const { team, masterId } = payload;
     const playerId = ctx.getPlayerId();
     if (!playerId) return;
     const room = rooms.getRoomForPlayer(playerId);
@@ -109,57 +119,30 @@ export function registerAdtabooLobbyHandlers(ctx: SocketContext<AdtabooRoom>) {
     // opposing team's TM). Host retains full control over both slots.
     const isCurrentTm = room.tabooMasters[team] === playerId;
     if (!isHost && !isCurrentTm) return;
-    if (room.setTabooMaster(team, masterId)) {
-      io.to(room.code).emit('taboo-master:updated', { tabooMasters: room.tabooMasters });
-      const masterName = room.getPlayer(masterId)?.name;
-      logger.info('room', 'Taboo master set', {
-        room: room.code,
-        team,
-        master: masterName,
-        by: isHost ? 'host' : 'previous-tm',
-      });
-
-      // If swapped during cluing, send the new TM the taboo words/buzzes they need
-      const cluingTeam = room.getCluingTeam();
-      if (cluingTeam) {
-        const challenge = room.game!.challenges[cluingTeam];
-        const newMaster = room.getPlayer(masterId);
-        if (newMaster) {
-          io.to(newMaster.socketId).emit('clue:start', {
-            clueGiverId: challenge.clueGiverId,
-            timerEnd: room.game!.timerEnd,
-            phase: room.game!.phase,
-            team: cluingTeam,
-            cards: challenge.cards.map((c) => ({ word: c.word, result: c.result })),
-            tabooWords: challenge.tabooWords,
-            tabooBuzzes: challenge.tabooBuzzes,
-          });
-        }
-      }
-    }
+    if (!room.setTabooMaster(team, masterId)) return;
+    broadcastTabooMasters({ room, emitter: io });
+    logger.info('room', 'Taboo master set', {
+      room: room.code,
+      team,
+      master: room.getPlayer(masterId)?.name,
+      by: isHost ? 'host' : 'previous-tm',
+    });
   });
 
   socket.on(
     'settings:update',
-    ({
-      rounds,
-      timerSeconds,
-      wordsPerTurn,
-      maxTabooWords,
-    }: {
-      rounds?: number | null;
-      timerSeconds?: number;
-      wordsPerTurn?: number;
-      maxTabooWords?: number;
-    }) => {
+    (payload: { rounds?: number | null; timerSeconds?: number; wordsPerTurn?: number; maxTabooWords?: number }) => {
+      if (!payload || typeof payload !== 'object') return;
+      const { rounds, timerSeconds, wordsPerTurn, maxTabooWords } = payload;
       const playerId = ctx.getPlayerId();
       if (!playerId) return;
       const room = rooms.getRoomForPlayer(playerId);
-      if (!room || room.hostId !== playerId) return;
-      if (rounds !== undefined) room.settings.rounds = rounds === null ? null : Math.max(1, Math.min(5, rounds));
-      if (timerSeconds !== undefined) room.settings.timerSeconds = Math.max(10, Math.min(600, timerSeconds));
-      if (wordsPerTurn !== undefined) room.settings.wordsPerTurn = Math.max(1, Math.min(10, wordsPerTurn));
-      if (maxTabooWords !== undefined) room.settings.maxTabooWords = Math.max(5, Math.min(30, maxTabooWords));
+      if (!room || room.hostId !== playerId || room.isGameActive()) return;
+      if (rounds === null) room.settings.rounds = null;
+      if (isWholeNumber(rounds)) room.settings.rounds = Math.max(1, Math.min(5, rounds));
+      if (isWholeNumber(timerSeconds)) room.settings.timerSeconds = Math.max(10, Math.min(600, timerSeconds));
+      if (isWholeNumber(wordsPerTurn)) room.settings.wordsPerTurn = Math.max(1, Math.min(10, wordsPerTurn));
+      if (isWholeNumber(maxTabooWords)) room.settings.maxTabooWords = Math.max(5, Math.min(30, maxTabooWords));
       io.to(room.code).emit('settings:updated', { settings: room.settings });
       logger.debug('room', 'Settings updated', { room: room.code, settings: room.settings });
     },

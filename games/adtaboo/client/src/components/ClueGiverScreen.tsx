@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useGameStore, useLiveScore, useTeamName } from '../store';
 import { socket } from '../socket';
-import Timer from './Timer';
+import { ConfirmModal, Timer, fadeInMotion } from '@games/client-core';
+import { motion } from 'motion/react';
 
 export default function ClueGiverScreen() {
   const cards = useGameStore((s) => s.cards);
@@ -13,11 +14,12 @@ export default function ClueGiverScreen() {
   const { buzzedWords, totalBuzzes, liveScore } = useLiveScore();
   const timerNotStarted = timerEnd === null;
   const [beginning, setBeginning] = useState(false);
+  const [confirmingEndTurn, setConfirmingEndTurn] = useState(false);
 
   // Before timer starts: don't show words yet
   if (timerNotStarted) {
     return (
-      <div className="h-full flex flex-col items-center justify-center p-6 gap-8 animate-fade-in">
+      <motion.div {...fadeInMotion} className="min-h-full flex flex-col items-center justify-center p-6 gap-8">
         <div className="text-center">
           <div className="text-[10px] uppercase tracking-[0.3em] text-gray-400 mb-2">{cluingTeamName}'s turn</div>
           <div className="font-display text-2xl text-white tracking-wider">You're the Clue-Giver</div>
@@ -35,6 +37,8 @@ export default function ClueGiverScreen() {
           onClick={() => {
             setBeginning(true);
             socket.emit('clue:begin');
+            // The timer start swaps this screen out; re-enable if that never arrives (emit lost in a reconnect)
+            setTimeout(() => setBeginning(false), 5000);
           }}
           disabled={beginning}
           className="btn-success w-full max-w-sm py-5 rounded-2xl text-white font-display text-xl
@@ -42,12 +46,12 @@ export default function ClueGiverScreen() {
         >
           {beginning ? 'Starting...' : 'Begin Cluing'}
         </button>
-      </div>
+      </motion.div>
     );
   }
 
   return (
-    <div className="h-full flex flex-col p-4 gap-3 animate-fade-in">
+    <motion.div {...fadeInMotion} className="h-full flex flex-col p-4 gap-3 page-scroll-on-short">
       {/* Timer + live score */}
       <div className="flex items-start justify-between">
         <div className="flex-1">{timerEnd && <Timer endTime={timerEnd} duration={settings.timerSeconds} />}</div>
@@ -65,7 +69,7 @@ export default function ClueGiverScreen() {
       </div>
 
       {/* 5 word cards */}
-      <div className="flex-1 overflow-auto space-y-2">
+      <div className="flex-1 overflow-auto space-y-2 list-scroll-on-tall">
         {cards.map((card, i) => {
           const isFirstPending = card.result === null && !cards.slice(0, i).some((c) => c.result === null);
           return (
@@ -95,7 +99,7 @@ export default function ClueGiverScreen() {
                 <button
                   data-testid={`clue-undo-${i}`}
                   onClick={() => socket.emit('clue:undo', { cardIndex: i })}
-                  className="text-xs text-gray-400 hover:text-white transition-colors px-3 py-1.5 rounded-lg bg-surface-raised"
+                  className="text-xs text-gray-400 hover:text-white transition-colors px-3 py-1.5 min-h-[44px] rounded-lg bg-surface-raised"
                 >
                   Undo
                 </button>
@@ -103,7 +107,7 @@ export default function ClueGiverScreen() {
                 <button
                   data-testid={`clue-got-it-${i}`}
                   onClick={() => socket.emit('clue:got-it', { cardIndex: i })}
-                  className="btn-success px-4 py-2 rounded-xl text-white font-display text-sm tracking-wider transition-all active:scale-[0.95]"
+                  className="btn-success px-4 py-2 min-h-[44px] rounded-xl text-white font-display text-sm tracking-wider transition-all active:scale-[0.95]"
                 >
                   Got It!
                 </button>
@@ -136,13 +140,27 @@ export default function ClueGiverScreen() {
       {/* End Turn Early */}
       <button
         data-testid="clue-end-turn-button"
-        onClick={() => socket.emit('clue:end-turn')}
-        className="w-full py-2.5 rounded-xl border border-gray-600 text-gray-400 font-display text-xs
+        onClick={() => setConfirmingEndTurn(true)}
+        className="w-full min-h-11 py-2.5 rounded-xl border border-gray-600 text-gray-400 font-display text-xs
                    tracking-wider hover:border-gray-400 hover:text-gray-200 hover:bg-white/[0.03]
                    transition-all active:scale-[0.97]"
       >
         End Turn
       </button>
-    </div>
+      {confirmingEndTurn && (
+        <ConfirmModal
+          destructive
+          title="End your turn?"
+          message="The timer stops and your team goes to review with the words you have."
+          confirmLabel="End Turn"
+          cancelLabel="Keep going"
+          onConfirm={() => {
+            socket.emit('clue:end-turn');
+            setConfirmingEndTurn(false);
+          }}
+          onCancel={() => setConfirmingEndTurn(false)}
+        />
+      )}
+    </motion.div>
   );
 }

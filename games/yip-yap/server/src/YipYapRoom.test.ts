@@ -1,23 +1,6 @@
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { YipYapRoom } from './YipYapRoom.js';
-import { YipYapPhase, type YipYapRejoinGame, type TeamId } from '@games/yip-yap-shared';
-
-// Mirror of buildGameState in src/index.ts — kept in sync manually.
-// TODO: extract buildGameState from index.ts so tests can import it directly.
-function buildGameState({ room, playerId }: { room: YipYapRoom; playerId: string }): YipYapRejoinGame | null {
-  if (room.phase === YipYapPhase.LOBBY) return null;
-  if (room.phase === YipYapPhase.ROUND) {
-    return {
-      phase: room.phase,
-      public: room.getPublicRoundState(),
-      private: room.getPrivateRoundStateFor({ playerId }),
-    };
-  }
-  return {
-    phase: room.phase,
-    reveal: room.getFullReveal(),
-  };
-}
+import { YIP_YAP_POINTS, YipYapPhase, type TeamId } from '@games/yip-yap-shared';
 
 function makeRoom({ playerCount }: { playerCount: number }): YipYapRoom {
   const room = new YipYapRoom('TEST', 'p1');
@@ -27,646 +10,611 @@ function makeRoom({ playerCount }: { playerCount: number }): YipYapRoom {
   return room;
 }
 
-/** Force a known team split: p1+p2 → team 1, p3+p4 → team 2. */
-function forceTeams(room: YipYapRoom): void {
-  room.getPlayer('p1')!.team = 1;
-  room.getPlayer('p2')!.team = 1;
-  room.getPlayer('p3')!.team = 2;
-  room.getPlayer('p4')!.team = 2;
+/**
+ * A dealt round with known teams. Default: a1 a2 a3 on team 1, b1 b2 b3 on team 2, claim size 2 (one teammate).
+ * Every player starts at 10 points so penalties are easy to read.
+ */
+function makeRound({
+  team1 = ['a1', 'a2', 'a3'],
+  team2 = ['b1', 'b2', 'b3'],
+  claimSize = 2,
+  timerSeconds = 60,
+}: { team1?: string[]; team2?: string[]; claimSize?: number; timerSeconds?: number } = {}): YipYapRoom {
+  const room = new YipYapRoom('TEST', team1[0]);
+  room.settings.timerSeconds = timerSeconds;
+  for (const id of [...team1, ...team2]) room.addPlayer(id, id.toUpperCase(), `sock-${id}`);
+  room.startRound();
+  for (const id of team1) room.getPlayer(id)!.team = 1;
+  for (const id of team2) room.getPlayer(id)!.team = 2;
+  for (const p of room.players.values()) p.points = 10;
+  room.roundClaimSize = claimSize;
+  return room;
 }
 
+function clapAndLock({ room, clapper, picks }: { room: YipYapRoom; clapper: string; picks: string[] }) {
+  expect(room.clapFor({ playerId: clapper })).toEqual({ ok: true });
+  for (const id of picks) expect(room.toggleTeammate({ playerId: clapper, targetId: id })).toEqual({ ok: true });
+  expect(room.lockClap({ playerId: clapper })).toEqual({ ok: true });
+}
+
+function pickAndLock({ room, playerId, word }: { room: YipYapRoom; playerId: string; word: string }) {
+  expect(room.pickWord({ playerId, word })).toEqual({ ok: true });
+  expect(room.lockGuess({ playerId })).toEqual({ ok: true });
+}
+
+function otherWord(room: YipYapRoom): string {
+  return room.words.find((w) => w !== room.teamWords[1] && w !== room.teamWords[2])!;
+}
+
+const P = YIP_YAP_POINTS;
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 describe('YipYapRoom', () => {
-  describe('startRound', () => {
-    it('picks 18 distinct words from the wordbank', () => {
-      const room = makeRoom({ playerCount: 4 });
-      room.startRound();
-      expect(room.words).toHaveLength(18);
-      expect(new Set(room.words).size).toBe(18);
-    });
-
-    it('assigns every player a team', () => {
-      const room = makeRoom({ playerCount: 6 });
-      room.startRound();
-      for (const p of room.players.values()) {
-        expect(p.team === 1 || p.team === 2).toBe(true);
-      }
-    });
-
-    it('team words are always distinct', () => {
-      for (let i = 0; i < 50; i++) {
-        const playerCount = 2 + (i % 5); // 2..6
-        const room = makeRoom({ playerCount });
+  describe('dealing', () => {
+    it('picks 18 distinct words and two distinct team words from them', () => {
+      for (let i = 0; i < 30; i++) {
+        const room = makeRoom({ playerCount: 2 + (i % 6) });
         room.startRound();
+        expect(new Set(room.words).size).toBe(18);
         expect(room.teamWords[1]).not.toBe(room.teamWords[2]);
-        expect(room.teamWords[1]).toBeTruthy();
-        expect(room.teamWords[2]).toBeTruthy();
+        expect(room.words).toContain(room.teamWords[1]);
+        expect(room.words).toContain(room.teamWords[2]);
       }
     });
 
-    it('balances teams within 1 for 4+ players', () => {
-      for (const playerCount of [4, 5, 6]) {
+    it('balances teams within 1 for 4+ players and puts someone on each team for 2 or 3', () => {
+      for (const playerCount of [2, 3, 4, 5, 6, 9]) {
         for (let i = 0; i < 20; i++) {
           const room = makeRoom({ playerCount });
           room.startRound();
           const team1 = Array.from(room.players.values()).filter((p) => p.team === 1).length;
           const team2 = Array.from(room.players.values()).filter((p) => p.team === 2).length;
           expect(team1 + team2).toBe(playerCount);
-          expect(Math.abs(team1 - team2)).toBeLessThanOrEqual(1);
+          expect(Math.min(team1, team2)).toBeGreaterThanOrEqual(1);
+          if (playerCount >= 4) expect(Math.abs(team1 - team2)).toBeLessThanOrEqual(1);
         }
       }
     });
 
-    it('guarantees ≥1 player per team for 2-3 players', () => {
-      for (const playerCount of [2, 3]) {
-        for (let i = 0; i < 50; i++) {
-          const room = makeRoom({ playerCount });
-          room.startRound();
-          const team1 = Array.from(room.players.values()).filter((p) => p.team === 1).length;
-          const team2 = Array.from(room.players.values()).filter((p) => p.team === 2).length;
-          expect(team1).toBeGreaterThanOrEqual(1);
-          expect(team2).toBeGreaterThanOrEqual(1);
-          expect(team1 + team2).toBe(playerCount);
-        }
-      }
-    });
-
-    it('starts with no responding state and default settings.timerSeconds=60', () => {
-      const room = makeRoom({ playerCount: 4 });
-      expect(room.settings.timerSeconds).toBe(60);
-      room.startRound();
-      expect(room.respondingState).toBeUndefined();
-    });
-  });
-
-  describe('getPrivateRoundStateFor', () => {
-    it("returns calling player's team and that team's word", () => {
-      const room = makeRoom({ playerCount: 4 });
-      room.startRound();
-      for (const p of room.players.values()) {
-        const priv = room.getPrivateRoundStateFor({ playerId: p.id });
-        expect(priv).not.toBeNull();
-        expect(priv!.team).toBe(p.team);
-        expect(priv!.secretWord).toBe(room.teamWords[p.team!]);
-      }
-    });
-
-    it("never returns the OTHER team's word", () => {
+    it('gives each player only their own team word', () => {
       const room = makeRoom({ playerCount: 6 });
       room.startRound();
       for (const p of room.players.values()) {
-        const priv = room.getPrivateRoundStateFor({ playerId: p.id })!;
-        const otherTeam: TeamId = priv.team === 1 ? 2 : 1;
-        expect(priv.secretWord).toBe(room.teamWords[priv.team]);
-        expect(priv.secretWord).not.toBe(room.teamWords[otherTeam]);
+        expect(room.getPrivateRoundStateFor({ playerId: p.id })).toEqual({
+          team: p.team,
+          secretWord: room.teamWords[p.team!],
+        });
       }
     });
 
-    it('returns null when phase is not ROUND', () => {
-      const room = makeRoom({ playerCount: 4 });
-      expect(room.getPrivateRoundStateFor({ playerId: 'p1' })).toBeNull();
+    it('starts a round with no claps, no outs and an empty ready list', () => {
+      const room = makeRound();
+      room.readyIds = ['a1'];
+      room.startRound();
+      const pub = room.getPublicRoundState()!;
+      expect(pub).toMatchObject({ claps: [], outIds: [], clap: null, guessing: null });
+      expect(room.readyIds).toEqual([]);
     });
   });
 
-  describe('toDTO', () => {
-    it('strips team from all player DTOs during ROUND', () => {
-      const room = makeRoom({ playerCount: 4 });
-      room.startRound();
-      const dto = room.toDTO();
-      for (const playerDto of dto.players) {
-        expect(playerDto.team).toBeUndefined();
-      }
-      expect(dto.phase).toBe(YipYapPhase.ROUND);
-      expect(dto.round).not.toBeNull();
-      expect(dto.round!.words).toHaveLength(18);
-    });
-
-    it('includes team for every player DTO during GAME_OVER', () => {
-      const room = makeRoom({ playerCount: 4 });
-      room.startRound();
-      forceTeams(room);
-      room.endRound({ losingPlayerId: 'p1' });
-      const dto = room.toDTO();
-      for (const playerDto of dto.players) {
-        const player = room.getPlayer(playerDto.id)!;
-        expect(playerDto.team).toBe(player.team);
-      }
-      expect(dto.reveal).not.toBeNull();
-    });
-
-    it('flags inRound for dealt players during ROUND; late joiners are inRound:false', () => {
-      const room = makeRoom({ playerCount: 4 });
-      room.startRound();
-      room.addPlayer('late', 'LatePlayer', 'sockLate');
-
-      const dto = room.toDTO();
-      for (const playerDto of dto.players) {
-        if (playerDto.id === 'late') {
-          expect(playerDto.inRound).toBe(false);
-        } else {
-          expect(playerDto.inRound).toBe(true);
-        }
-        expect(playerDto.team).toBeUndefined();
+  describe('claim size', () => {
+    it('defaults by connected player count: 2 under 6, 3 for 6 to 9, 4 for 10 to 13, 5 from 14', () => {
+      const expected: Record<number, number> = { 2: 2, 4: 2, 5: 2, 6: 3, 9: 3, 10: 4, 13: 4, 14: 5, 20: 5 };
+      for (const [count, size] of Object.entries(expected)) {
+        const room = makeRoom({ playerCount: Number(count) });
+        expect(room.lobbyClaimSize()).toEqual({ value: size, auto: true });
+        room.startRound();
+        expect(room.roundClaimSize).toBe(size);
       }
     });
 
-    it('omits inRound during LOBBY', () => {
-      const room = makeRoom({ playerCount: 4 });
-      const dto = room.toDTO();
-      for (const playerDto of dto.players) {
-        expect(playerDto.inRound).toBeUndefined();
-      }
+    it('counts only connected players for Auto', () => {
+      const room = makeRoom({ playerCount: 7 });
+      room.getPlayer('p7')!.connected = false;
+      room.getPlayer('p6')!.connected = false;
+      expect(room.lobbyClaimSize().value).toBe(2);
+    });
+
+    it('lets the host set a value between 2 and the smaller team, and rejects others', () => {
+      const room = makeRoom({ playerCount: 8 });
+      expect(room.updateSettings({ playerId: 'p1', claimSize: 4 })).toEqual({ ok: true });
+      expect(room.lobbyClaimSize()).toEqual({ value: 4, auto: false });
+      expect(room.updateSettings({ playerId: 'p1', claimSize: 5 }).ok).toBe(false);
+      expect(room.updateSettings({ playerId: 'p1', claimSize: 1 }).ok).toBe(false);
+      expect(room.updateSettings({ playerId: 'p1', claimSize: 2.5 }).ok).toBe(false);
+      expect(room.updateSettings({ playerId: 'p2', claimSize: 3 })).toEqual({
+        ok: false,
+        message: 'Only the host can change settings.',
+      });
+      expect(room.updateSettings({ playerId: 'p1', claimSize: null })).toEqual({ ok: true });
+      expect(room.lobbyClaimSize()).toEqual({ value: 3, auto: true });
+    });
+
+    it('goes back to Auto when the head count changes, and stays Auto when it changes back', () => {
+      const room = makeRoom({ playerCount: 8 });
+      room.updateSettings({ playerId: 'p1', claimSize: 2 });
+      expect(room.syncClaimSize()).toBe(false);
+      room.addPlayer('p9', 'Player9', 'sock9');
+      expect(room.lobbyClaimSize()).toEqual({ value: 3, auto: true });
+      expect(room.syncClaimSize()).toBe(true);
+      expect(room.settings.claimSize).toBeNull();
+      room.removePlayer('p9');
+      expect(room.lobbyClaimSize()).toEqual({ value: 3, auto: true });
+    });
+
+    it('keeps the explicit value through a round, where connection blips do not reset it', () => {
+      const room = makeRoom({ playerCount: 8 });
+      room.updateSettings({ playerId: 'p1', claimSize: 2 });
+      room.startRound();
+      expect(room.roundClaimSize).toBe(2);
+      room.getPlayer('p8')!.connected = false;
+      expect(room.syncClaimSize()).toBe(false);
+      expect(room.settings.claimSize).toBe(2);
+    });
+
+    it('never exceeds the smaller dealt team and is fixed at deal time', () => {
+      const room = makeRoom({ playerCount: 3 });
+      room.startRound();
+      expect(room.roundClaimSize).toBe(2);
+      const big = makeRoom({ playerCount: 6 });
+      big.startRound();
+      big.addPlayer('late', 'Late', 'sockLate');
+      expect(big.getPublicRoundState()!.claimSize).toBe(3);
     });
   });
 
-  describe('endRound (wrong clap)', () => {
-    it('clapper scores -1, opposing team each +1, phase → GAME_OVER', () => {
-      const room = makeRoom({ playerCount: 4 });
-      room.startRound();
-      forceTeams(room);
-
-      room.endRound({ losingPlayerId: 'p3' });
-
-      expect(room.phase).toBe(YipYapPhase.GAME_OVER);
-      expect(room.outcome).toBe('wrong-clap');
-      expect(room.winningTeam).toBe(1);
-      expect(room.clappingPlayerId).toBe('p3');
-      expect(room.losingPlayerId).toBe('p3');
-      expect(room.getPlayer('p1')!.points).toBe(1);
-      expect(room.getPlayer('p2')!.points).toBe(1);
-      expect(room.getPlayer('p3')!.points).toBe(-1);
-      expect(room.getPlayer('p4')!.points).toBe(0);
+  describe('clapping', () => {
+    it('lets one player clap at a time: the first request wins', () => {
+      const room = makeRound();
+      expect(room.clapFor({ playerId: 'a1' })).toEqual({ ok: true });
+      expect(room.clapFor({ playerId: 'b1' })).toEqual({ ok: false, message: 'A1 already clapped.' });
+      expect(room.getPublicRoundState()!.clap).toEqual({ clapperId: 'a1', selectedIds: [] });
     });
 
-    it('clapper on team 1 makes team 2 the winner', () => {
-      const room = makeRoom({ playerCount: 4 });
-      room.startRound();
-      forceTeams(room);
-
-      room.endRound({ losingPlayerId: 'p1' });
-
-      expect(room.outcome).toBe('wrong-clap');
-      expect(room.winningTeam).toBe(2);
-      expect(room.losingPlayerId).toBe('p1');
-      expect(room.getPlayer('p1')!.points).toBe(-1);
-      expect(room.getPlayer('p3')!.points).toBe(1);
-      expect(room.getPlayer('p4')!.points).toBe(1);
+    it('shares the clapper selections live and caps them at claim size minus one', () => {
+      const room = makeRound({ claimSize: 3 });
+      room.clapFor({ playerId: 'a1' });
+      room.toggleTeammate({ playerId: 'a1', targetId: 'a2' });
+      room.toggleTeammate({ playerId: 'a1', targetId: 'b1' });
+      expect(room.getPublicRoundState()!.clap!.selectedIds).toEqual(['a2', 'b1']);
+      expect(room.toggleTeammate({ playerId: 'a1', targetId: 'b2' }).ok).toBe(false);
+      room.toggleTeammate({ playerId: 'a1', targetId: 'b1' });
+      expect(room.getPublicRoundState()!.clap!.selectedIds).toEqual(['a2']);
     });
 
-    it('ignored when clapper has no team (mid-game joiner)', () => {
-      const room = makeRoom({ playerCount: 4 });
-      room.startRound();
-      room.addPlayer('late', 'LatePlayer', 'sockLate');
-      expect(room.getPlayer('late')!.team).toBeUndefined();
+    it('only lets the clapper pick, never themself or someone not dealt in, and needs the full pick to lock', () => {
+      const room = makeRound({ claimSize: 3 });
+      room.addPlayer('late', 'Late', 'sockLate');
+      room.clapFor({ playerId: 'a1' });
+      expect(room.toggleTeammate({ playerId: 'a2', targetId: 'a3' })).toEqual({
+        ok: false,
+        message: 'Only A1 can pick.',
+      });
+      expect(room.toggleTeammate({ playerId: 'a1', targetId: 'a1' }).ok).toBe(false);
+      expect(room.toggleTeammate({ playerId: 'a1', targetId: 'late' }).ok).toBe(false);
+      room.toggleTeammate({ playerId: 'a1', targetId: 'a2' });
+      expect(room.lockClap({ playerId: 'a1' })).toEqual({ ok: false, message: 'Pick 2 teammates first.' });
+    });
 
-      room.endRound({ losingPlayerId: 'late' });
+    it('rejects a clap from a spectator', () => {
+      const room = makeRound();
+      room.addPlayer('late', 'Late', 'sockLate');
+      expect(room.clapFor({ playerId: 'late' }).ok).toBe(false);
+    });
+  });
 
+  describe('wrong clap', () => {
+    it('puts the clapper out, charges only them at once, and the round goes on', () => {
+      const room = makeRound();
+      clapAndLock({ room, clapper: 'a1', picks: ['b1'] });
       expect(room.phase).toBe(YipYapPhase.ROUND);
-      expect(room.outcome).toBeUndefined();
-      expect(room.winningTeam).toBeUndefined();
-      for (const p of room.players.values()) expect(p.points).toBe(0);
+      const pub = room.getPublicRoundState()!;
+      expect(pub.outIds).toEqual(['a1']);
+      expect(pub.claps).toEqual([{ clapperId: 'a1', right: false }]);
+      expect(pub.clap).toBeNull();
+      expect(room.getPlayer('a1')!.points).toBe(10 + P.wrongClapClapper);
+      for (const id of ['a2', 'a3', 'b1', 'b2', 'b3']) expect(room.getPlayer(id)!.points).toBe(10);
     });
-  });
 
-  describe('correctClap → resolveGuess', () => {
-    it('correctClap opens responding state with timer from settings', () => {
-      const room = makeRoom({ playerCount: 4 });
-      room.settings.timerSeconds = 90;
-      room.startRound();
-      forceTeams(room);
+    it('never says which pick was wrong in the public state', () => {
+      const room = makeRound({ claimSize: 3 });
+      clapAndLock({ room, clapper: 'a1', picks: ['a2', 'b1'] });
+      const pub = JSON.stringify(room.getPublicRoundState());
+      expect(pub).not.toContain('b1');
+    });
 
-      const before = Date.now();
-      room.correctClap({ clappingPlayerId: 'p1' });
-      const after = Date.now();
+    it('an out player cannot clap again or guess, but can still be picked', () => {
+      const room = makeRound();
+      clapAndLock({ room, clapper: 'a1', picks: ['b1'] });
+      expect(room.clapFor({ playerId: 'a1' })).toEqual({ ok: false, message: 'You are out this round.' });
+      clapAndLock({ room, clapper: 'a2', picks: ['a1'] });
+      expect(room.getPublicRoundState()!.guessing).toMatchObject({ clapperId: 'a2', namedIds: ['a1'], team: 2 });
+    });
 
+    it('ends the round with only wrong clap points once every dealt in player is out', () => {
+      const room = makeRound({ team1: ['a1'], team2: ['b1'] });
+      clapAndLock({ room, clapper: 'a1', picks: ['b1'] });
       expect(room.phase).toBe(YipYapPhase.ROUND);
-      expect(room.respondingState).toBeDefined();
-      expect(room.respondingState!.clapperId).toBe('p1');
-      expect(room.respondingState!.clapperTeam).toBe(1);
-      expect(room.respondingState!.timerSeconds).toBe(90);
-      expect(room.respondingState!.startedAt).toBeGreaterThanOrEqual(before);
-      expect(room.respondingState!.startedAt).toBeLessThanOrEqual(after);
-    });
-
-    it('public round state surfaces responding to all clients', () => {
-      const room = makeRoom({ playerCount: 4 });
-      room.startRound();
-      forceTeams(room);
-      room.correctClap({ clappingPlayerId: 'p1' });
-
-      const pub = room.getPublicRoundState();
-      expect(pub).not.toBeNull();
-      expect(pub!.responding).toBeDefined();
-      expect(pub!.responding!.clapperTeam).toBe(1);
-    });
-
-    it('correctClap is ignored when already responding', () => {
-      const room = makeRoom({ playerCount: 4 });
-      room.startRound();
-      forceTeams(room);
-      room.correctClap({ clappingPlayerId: 'p1' });
-      const original = room.respondingState!;
-      room.correctClap({ clappingPlayerId: 'p3' });
-      expect(room.respondingState).toBe(original);
-    });
-
-    it('correctClap ignored when clapper has no team', () => {
-      const room = makeRoom({ playerCount: 4 });
-      room.startRound();
-      room.addPlayer('late', 'LatePlayer', 'sockLate');
-      room.correctClap({ clappingPlayerId: 'late' });
-      expect(room.respondingState).toBeUndefined();
-    });
-
-    it('resolveGuess(true): opposing team +1, clapper team unchanged, phase → GAME_OVER', () => {
-      const room = makeRoom({ playerCount: 4 });
-      room.startRound();
-      forceTeams(room);
-
-      room.correctClap({ clappingPlayerId: 'p1' });
-      room.resolveGuess({ guessedCorrectly: true });
-
+      clapAndLock({ room, clapper: 'b1', picks: ['a1'] });
       expect(room.phase).toBe(YipYapPhase.GAME_OVER);
-      expect(room.outcome).toBe('guess-correct');
-      expect(room.winningTeam).toBe(2);
-      expect(room.clappingPlayerId).toBe('p1');
-      expect(room.losingPlayerId).toBeUndefined();
-      expect(room.respondingState).toBeUndefined();
-      expect(room.getPlayer('p1')!.points).toBe(0);
-      expect(room.getPlayer('p2')!.points).toBe(0);
-      expect(room.getPlayer('p3')!.points).toBe(1);
-      expect(room.getPlayer('p4')!.points).toBe(1);
+      expect(room.getFullReveal().outcome).toBe('all-out');
+      expect(room.getPlayer('a1')!.points).toBe(10 + P.wrongClapClapper + P.wrongClapOpponent + P.wrongClapDecoy);
+      expect(room.getPlayer('b1')!.points).toBe(10 + P.wrongClapClapper + P.wrongClapOpponent + P.wrongClapDecoy);
+    });
+  });
+
+  describe('right clap and the guess', () => {
+    it('opens the guess for the other team, named by that team word', () => {
+      const room = makeRound();
+      clapAndLock({ room, clapper: 'a1', picks: ['a2'] });
+      const guessing = room.getPublicRoundState()!.guessing!;
+      expect(guessing).toMatchObject({ clapperId: 'a1', team: 2, teamWord: room.teamWords[2], eligibleCount: 3 });
+      expect(room.clapFor({ playerId: 'a3' }).ok).toBe(false);
     });
 
-    it('resolveGuess(false): clapper team +1, phase → GAME_OVER', () => {
-      const room = makeRoom({ playerCount: 4 });
-      room.startRound();
-      forceTeams(room);
-
-      room.correctClap({ clappingPlayerId: 'p1' });
-      room.resolveGuess({ guessedCorrectly: false });
-
-      expect(room.phase).toBe(YipYapPhase.GAME_OVER);
-      expect(room.outcome).toBe('guess-wrong');
-      expect(room.winningTeam).toBe(1);
-      expect(room.clappingPlayerId).toBe('p1');
-      expect(room.getPlayer('p1')!.points).toBe(1);
-      expect(room.getPlayer('p2')!.points).toBe(1);
-      expect(room.getPlayer('p3')!.points).toBe(0);
-      expect(room.getPlayer('p4')!.points).toBe(0);
+    it('only lets eligible members of the guessing team pick and lock', () => {
+      const room = makeRound();
+      clapAndLock({ room, clapper: 'b3', picks: ['a1'] }); // b3 out
+      clapAndLock({ room, clapper: 'a1', picks: ['a2'] });
+      expect(room.pickWord({ playerId: 'a3', word: room.words[0] })).toEqual({
+        ok: false,
+        message: 'Only the other team can guess.',
+      });
+      expect(room.pickWord({ playerId: 'b3', word: room.words[0] })).toEqual({
+        ok: false,
+        message: 'You are out this round.',
+      });
+      expect(room.pickWord({ playerId: 'b1', word: 'not-a-word' }).ok).toBe(false);
+      expect(room.lockGuess({ playerId: 'b1' })).toEqual({ ok: false, message: 'Tap a word first.' });
+      expect(room.getPublicRoundState()!.guessing!.eligibleCount).toBe(2);
     });
 
-    it('resolveGuess is a no-op without a responding state', () => {
-      const room = makeRoom({ playerCount: 4 });
-      room.startRound();
-      forceTeams(room);
-      room.resolveGuess({ guessedCorrectly: true });
+    it('needs more than half of the eligible guessers locked on one word', () => {
+      const room = makeRound({ team2: ['b1', 'b2', 'b3', 'b4'], team1: ['a1', 'a2', 'a3', 'a4'] });
+      clapAndLock({ room, clapper: 'a1', picks: ['a2'] });
+      pickAndLock({ room, playerId: 'b1', word: room.teamWords[1] });
+      pickAndLock({ room, playerId: 'b2', word: room.teamWords[1] });
       expect(room.phase).toBe(YipYapPhase.ROUND);
-      expect(room.outcome).toBeUndefined();
+      pickAndLock({ room, playerId: 'b3', word: room.teamWords[1] });
+      expect(room.phase).toBe(YipYapPhase.GAME_OVER);
+      expect(room.getFullReveal()).toMatchObject({ outcome: 'word-stolen', guessedWord: room.teamWords[1] });
+    });
+
+    it('does not resolve a tie', () => {
+      const room = makeRound({ team2: ['b1', 'b2', 'b3', 'b4'], team1: ['a1', 'a2', 'a3', 'a4'] });
+      clapAndLock({ room, clapper: 'a1', picks: ['a2'] });
+      pickAndLock({ room, playerId: 'b1', word: room.teamWords[1] });
+      pickAndLock({ room, playerId: 'b2', word: room.teamWords[1] });
+      pickAndLock({ room, playerId: 'b3', word: otherWord(room) });
+      pickAndLock({ room, playerId: 'b4', word: otherWord(room) });
+      expect(room.phase).toBe(YipYapPhase.ROUND);
+    });
+
+    it('clears a lock when the player changes their pick', () => {
+      const room = makeRound();
+      clapAndLock({ room, clapper: 'a1', picks: ['a2'] });
+      pickAndLock({ room, playerId: 'b1', word: otherWord(room) });
+      room.pickWord({ playerId: 'b1', word: room.teamWords[1] });
+      expect(room.getPublicRoundState()!.guessing!.picks.b1).toEqual({ word: room.teamWords[1], locked: false });
+      pickAndLock({ room, playerId: 'b2', word: room.teamWords[1] });
+      expect(room.phase).toBe(YipYapPhase.ROUND);
+      room.lockGuess({ playerId: 'b1' });
+      expect(room.phase).toBe(YipYapPhase.GAME_OVER);
+    });
+
+    it('a majority on a wrong word fails the guess and the clapper team keeps their word', () => {
+      const room = makeRound();
+      clapAndLock({ room, clapper: 'a1', picks: ['a2'] });
+      const wrong = otherWord(room);
+      pickAndLock({ room, playerId: 'b1', word: wrong });
+      pickAndLock({ room, playerId: 'b2', word: wrong });
+      expect(room.getFullReveal()).toMatchObject({ outcome: 'word-kept', guessedWord: wrong, clapperTeam: 1 });
+      expect(room.getPlayer('a1')!.points).toBe(10 + P.clapWonClapper);
+      expect(room.getPlayer('a2')!.points).toBe(10 + P.clapWonNamed);
+      expect(room.getPlayer('a3')!.points).toBe(10 + P.clapWonTeammate);
+      expect(room.getPlayer('b1')!.points).toBe(10);
+    });
+
+    it('pays the steal to the whole guessing team and the bonus to those locked on the right word', () => {
+      const room = makeRound();
+      clapAndLock({ room, clapper: 'b3', picks: ['a3'] }); // b3 out, then a right clap by a1
+      clapAndLock({ room, clapper: 'a1', picks: ['a2'] });
+      pickAndLock({ room, playerId: 'b1', word: room.teamWords[1] });
+      pickAndLock({ room, playerId: 'b2', word: room.teamWords[1] });
+      expect(room.getFullReveal().outcome).toBe('word-stolen');
+      expect(room.getPlayer('b1')!.points).toBe(10 + P.stealTeam + P.stealLockedBonus);
+      expect(room.getPlayer('b3')!.points).toBe(10 + P.wrongClapClapper + P.stealTeam);
+      expect(room.getPlayer('a1')!.points).toBe(10 + P.stolenClapper + P.wrongClapOpponent);
+      expect(room.getPlayer('a2')!.points).toBe(10 + P.stolenNamed + P.wrongClapOpponent);
+    });
+
+    it('fails the guess when the timer runs out', () => {
+      vi.useFakeTimers();
+      const room = makeRound({ timerSeconds: 30 });
+      clapAndLock({ room, clapper: 'a1', picks: ['a2'] });
+      const onExpire = vi.fn();
+      room.armGuessTimer(onExpire);
+      pickAndLock({ room, playerId: 'b1', word: room.teamWords[1] });
+      vi.advanceTimersByTime(29_000);
+      expect(onExpire).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1_000);
+      expect(onExpire).toHaveBeenCalledOnce();
+      expect(room.getFullReveal()).toMatchObject({ outcome: 'word-kept', guessedWord: null });
+      expect(room.getPlayer('a1')!.points).toBe(10 + P.clapWonClapper);
+    });
+
+    it('arms no timer when the timer is off', () => {
+      const room = makeRound({ timerSeconds: 0 });
+      clapAndLock({ room, clapper: 'a1', picks: ['a2'] });
+      room.armGuessTimer(() => {});
+      expect(room.hasGuessTimer()).toBe(false);
     });
   });
 
-  describe('getFullReveal', () => {
-    it('wrong-clap reveal contains clappingPlayerId, losingPlayerId, outcome, winningTeam', () => {
-      const room = makeRoom({ playerCount: 4 });
-      room.startRound();
-      forceTeams(room);
-      room.endRound({ losingPlayerId: 'p3' });
-      const reveal = room.getFullReveal();
-
-      expect(reveal.outcome).toBe('wrong-clap');
-      expect(reveal.winningTeam).toBe(1);
-      expect(reveal.clappingPlayerId).toBe('p3');
-      expect(reveal.losingPlayerId).toBe('p3');
+  describe('roster changes mid round', () => {
+    it('drops the clap of a clapper who leaves, with no penalty', () => {
+      const room = makeRound();
+      room.clapFor({ playerId: 'a1' });
+      room.removePlayer('a1');
+      room.reconcileRoster();
+      expect(room.getPublicRoundState()!.clap).toBeNull();
+      expect(room.getPlayer('a1')!.points).toBe(10);
     });
 
-    it('guess-correct reveal: clappingPlayerId set, losingPlayerId absent', () => {
-      const room = makeRoom({ playerCount: 4 });
-      room.startRound();
-      forceTeams(room);
-      room.correctClap({ clappingPlayerId: 'p1' });
-      room.resolveGuess({ guessedCorrectly: true });
-      const reveal = room.getFullReveal();
-
-      expect(reveal.outcome).toBe('guess-correct');
-      expect(reveal.winningTeam).toBe(2);
-      expect(reveal.clappingPlayerId).toBe('p1');
-      expect(reveal.losingPlayerId).toBeUndefined();
+    it('takes a player who leaves out of the clapper pick', () => {
+      const room = makeRound({ claimSize: 3 });
+      room.clapFor({ playerId: 'a1' });
+      room.toggleTeammate({ playerId: 'a1', targetId: 'a2' });
+      room.removePlayer('a2');
+      room.reconcileRoster();
+      expect(room.getPublicRoundState()!.clap!.selectedIds).toEqual([]);
     });
 
-    it('guess-wrong reveal: clappingPlayerId set, losingPlayerId absent', () => {
-      const room = makeRoom({ playerCount: 4 });
-      room.startRound();
-      forceTeams(room);
-      room.correctClap({ clappingPlayerId: 'p3' });
-      room.resolveGuess({ guessedCorrectly: false });
-      const reveal = room.getFullReveal();
+    it('recounts the guess majority when a guesser leaves', () => {
+      const room = makeRound({ team2: ['b1', 'b2', 'b3', 'b4'] });
+      clapAndLock({ room, clapper: 'a1', picks: ['a2'] });
+      pickAndLock({ room, playerId: 'b1', word: room.teamWords[1] });
+      pickAndLock({ room, playerId: 'b2', word: room.teamWords[1] });
+      expect(room.phase).toBe(YipYapPhase.ROUND);
+      room.removePlayer('b4');
+      room.reconcileRoster();
+      expect(room.phase).toBe(YipYapPhase.GAME_OVER);
+      expect(room.getFullReveal().outcome).toBe('word-stolen');
+    });
 
-      expect(reveal.outcome).toBe('guess-wrong');
-      expect(reveal.winningTeam).toBe(2);
-      expect(reveal.clappingPlayerId).toBe('p3');
-      expect(reveal.losingPlayerId).toBeUndefined();
+    it('counts a disconnected guesser as eligible', () => {
+      const room = makeRound();
+      clapAndLock({ room, clapper: 'a1', picks: ['a2'] });
+      room.getPlayer('b2')!.connected = false;
+      room.getPlayer('b3')!.connected = false;
+      pickAndLock({ room, playerId: 'b1', word: room.teamWords[1] });
+      expect(room.phase).toBe(YipYapPhase.ROUND);
+      expect(room.getPublicRoundState()!.guessing!.eligibleCount).toBe(3);
+    });
+
+    it('ends the round when everyone still seated is out', () => {
+      const room = makeRound({ team1: ['a1', 'a2'], team2: ['b1', 'b2'] });
+      clapAndLock({ room, clapper: 'a1', picks: ['b1'] });
+      clapAndLock({ room, clapper: 'b1', picks: ['a1'] });
+      clapAndLock({ room, clapper: 'a2', picks: ['b2'] });
+      room.removePlayer('b2');
+      room.reconcileRoster();
+      expect(room.getFullReveal().outcome).toBe('all-out');
     });
   });
 
-  describe('startNewRound', () => {
-    it('resets phase to lobby and clears round state', () => {
-      const room = makeRoom({ playerCount: 4 });
-      room.startRound();
-      forceTeams(room);
-      room.endRound({ losingPlayerId: 'p1' });
-      room.startNewRound();
+  describe('next round', () => {
+    function finishedRound(): YipYapRoom {
+      const room = makeRound({ team1: ['a1', 'a2'], team2: ['b1', 'b2', 'b3'] });
+      clapAndLock({ room, clapper: 'a1', picks: ['a2'] });
+      pickAndLock({ room, playerId: 'b1', word: room.teamWords[1] });
+      pickAndLock({ room, playerId: 'b2', word: room.teamWords[1] });
+      expect(room.phase).toBe(YipYapPhase.GAME_OVER);
+      return room;
+    }
+
+    it('deals once more than half of the connected players are ready', () => {
+      const room = finishedRound();
+      room.setReady({ playerId: 'a1', ready: true });
+      room.setReady({ playerId: 'a2', ready: true });
+      expect(room.readyToDeal()).toBe(false);
+      room.setReady({ playerId: 'b1', ready: true });
+      expect(room.readyToDeal()).toBe(true);
+    });
+
+    it('lets a player take ready back', () => {
+      const room = finishedRound();
+      room.setReady({ playerId: 'a1', ready: true });
+      room.setReady({ playerId: 'a1', ready: false });
+      expect(room.readyIds).toEqual([]);
+    });
+
+    it('recounts when a player disconnects', () => {
+      const room = finishedRound();
+      room.setReady({ playerId: 'a1', ready: true });
+      room.setReady({ playerId: 'a2', ready: true });
+      room.getPlayer('b2')!.connected = false;
+      expect(room.readyToDeal()).toBe(false);
+      room.getPlayer('b3')!.connected = false;
+      expect(room.readyToDeal()).toBe(true);
+    });
+
+    it('does not count a ready player who is offline', () => {
+      const room = finishedRound();
+      for (const id of ['a1', 'a2', 'b1']) room.setReady({ playerId: id, ready: true });
+      room.getPlayer('b1')!.connected = false;
+      expect(room.readyToDeal()).toBe(false);
+    });
+
+    it('rejects ready outside the result screen', () => {
+      const room = makeRound();
+      expect(room.setReady({ playerId: 'a1', ready: true })).toEqual({
+        ok: false,
+        message: 'The round is not over yet.',
+      });
+    });
+
+    it('lets only the host go back to the lobby', () => {
+      const room = finishedRound();
+      expect(room.backToLobby({ playerId: 'a2' })).toEqual({
+        ok: false,
+        message: 'Only the host can go back to the lobby.',
+      });
+      expect(room.backToLobby({ playerId: 'a1' })).toEqual({ ok: true });
       expect(room.phase).toBe(YipYapPhase.LOBBY);
-      expect(room.teamWords).toEqual({ 1: '', 2: '' });
-      expect(room.outcome).toBeUndefined();
-      expect(room.winningTeam).toBeUndefined();
-      expect(room.clappingPlayerId).toBeUndefined();
-      expect(room.losingPlayerId).toBeUndefined();
-      expect(room.respondingState).toBeUndefined();
-      expect(room.words).toEqual([]);
-      for (const p of room.players.values()) {
-        expect(p.team).toBeUndefined();
-      }
+      expect(room.claps).toEqual([]);
+      for (const p of room.players.values()) expect(p.team).toBeUndefined();
     });
 
-    it('drops removed (kicked) players from the roster', () => {
-      const room = makeRoom({ playerCount: 4 });
+    it('carries points across rounds', () => {
+      const room = finishedRound();
+      const before = room.getPlayer('b1')!.points;
       room.startRound();
-      forceTeams(room);
-      room.removePlayer('p2');
-      expect(room.players.has('p2')).toBe(true);
-      expect(room.getPlayer('p2')!.removed).toBe(true);
-      room.endRound({ losingPlayerId: 'p3' });
-      room.startNewRound();
-      expect(room.players.has('p2')).toBe(false);
-      expect(room.players.size).toBe(3);
+      expect(room.getPlayer('b1')!.points).toBe(before);
     });
   });
 
-  describe('fromJSON validation', () => {
-    it('falls back to LOBBY when persisted phase is not a valid enum value', () => {
+  describe('DTOs', () => {
+    it('hides teams during a round and shows them on the result screen', () => {
+      const room = makeRound();
+      expect(room.toDTO().players.every((p) => p.team === undefined)).toBe(true);
+      clapAndLock({ room, clapper: 'a1', picks: ['a2'] });
+      room.expireGuess();
+      for (const p of room.toDTO().players) expect(p.team).toBe(room.getPlayer(p.id)!.team);
+    });
+
+    it('flags late joiners as not in the round', () => {
+      const room = makeRound();
+      room.addPlayer('late', 'Late', 'sockLate');
+      const late = room.toDTO().players.find((p) => p.id === 'late')!;
+      expect(late.inRound).toBe(false);
+      expect(room.getPrivateRoundStateFor({ playerId: 'late' })).toBeNull();
+    });
+
+    it('reveal carries both words, teams, the clap history and every score line', () => {
+      const room = makeRound();
+      clapAndLock({ room, clapper: 'b1', picks: ['a1'] });
+      clapAndLock({ room, clapper: 'a1', picks: ['a2'] });
+      room.expireGuess();
+      const reveal = room.getFullReveal();
+      expect(reveal.teamWords).toEqual(room.teamWords);
+      expect(reveal.claps).toEqual([
+        { clapperId: 'b1', selectedIds: ['a1'], right: false },
+        { clapperId: 'a1', selectedIds: ['a2'], right: true },
+      ]);
+      expect(reveal.players).toHaveLength(6);
+      expect(reveal.scoreLines).toContainEqual(
+        expect.objectContaining({ playerId: 'b1', source: 'wrongClapClapper', points: P.wrongClapClapper }),
+      );
+      expect(reveal.scoreLines).toContainEqual(
+        expect.objectContaining({ playerId: 'a1', source: 'clapWonClapper', points: P.clapWonClapper }),
+      );
+    });
+  });
+
+  describe('rejoin snapshot and restart', () => {
+    it('restores who clapped, selections, outs, guesses, locks and the timer exactly', () => {
+      const room = makeRound({ claimSize: 3 });
+      clapAndLock({ room, clapper: 'b3', picks: ['a1', 'a2'] });
+      clapAndLock({ room, clapper: 'a1', picks: ['a2', 'a3'] });
+      room.pickWord({ playerId: 'b1', word: room.teamWords[1] });
+      room.pickWord({ playerId: 'b2', word: otherWord(room) });
+      room.lockGuess({ playerId: 'b2' });
+      const before = room.buildRejoinState({ playerId: 'b1' });
+
+      const restored = YipYapRoom.fromJSON(JSON.parse(JSON.stringify(room.toJSON())));
+      expect(restored.buildRejoinState({ playerId: 'b1' })).toEqual(before);
+      expect(before!.private).toEqual({ team: 2, secretWord: room.teamWords[2] });
+      expect(before!.public!.outIds).toEqual(['b3']);
+      expect(before!.public!.guessing!.picks).toEqual({
+        b1: { word: room.teamWords[1], locked: false },
+        b2: { word: otherWord(room), locked: true },
+      });
+    });
+
+    it('restores an open clap with its live selection', () => {
+      const room = makeRound({ claimSize: 3 });
+      room.clapFor({ playerId: 'a1' });
+      room.toggleTeammate({ playerId: 'a1', targetId: 'b2' });
+      const restored = YipYapRoom.fromJSON(JSON.parse(JSON.stringify(room.toJSON())));
+      expect(restored.getPublicRoundState()!.clap).toEqual({ clapperId: 'a1', selectedIds: ['b2'] });
+      expect(restored.lockClap({ playerId: 'a1' }).ok).toBe(false);
+    });
+
+    it('restores the result screen with the ready list and points', () => {
+      const room = makeRound();
+      clapAndLock({ room, clapper: 'a1', picks: ['a2'] });
+      room.expireGuess();
+      room.setReady({ playerId: 'b2', ready: true });
+      const restored = YipYapRoom.fromJSON(JSON.parse(JSON.stringify(room.toJSON())));
+      expect(restored.buildRejoinState({ playerId: 'b2' })).toEqual(room.buildRejoinState({ playerId: 'b2' }));
+      expect(restored.buildRejoinState({ playerId: 'b2' })!.readyIds).toEqual(['b2']);
+      expect(restored.getPlayer('a1')!.points).toBe(10 + P.clapWonClapper);
+    });
+
+    it('expires a guess whose timer ran out while the server was down', () => {
+      vi.useFakeTimers();
+      const room = makeRound({ timerSeconds: 10 });
+      clapAndLock({ room, clapper: 'a1', picks: ['a2'] });
+      const json = JSON.parse(JSON.stringify(room.toJSON()));
+      vi.advanceTimersByTime(20_000);
+      const restored = YipYapRoom.fromJSON(json);
+      const onExpire = vi.fn();
+      restored.armGuessTimer(onExpire);
+      vi.advanceTimersByTime(0);
+      expect(onExpire).toHaveBeenCalledOnce();
+      expect(restored.phase).toBe(YipYapPhase.GAME_OVER);
+    });
+
+    it('returns null in the lobby and falls back to the lobby for a bad persisted phase', () => {
       const room = makeRoom({ playerCount: 2 });
+      expect(room.buildRejoinState({ playerId: 'p1' })).toBeNull();
       const json = room.toJSON() as Record<string, unknown>;
       json.phase = 'bogus-phase';
-      expect(() => YipYapRoom.fromJSON(json)).not.toThrow();
-      const restored = YipYapRoom.fromJSON(json);
-      expect(restored.phase).toBe(YipYapPhase.LOBBY);
+      expect(YipYapRoom.fromJSON(json).phase).toBe(YipYapPhase.LOBBY);
+    });
+
+    it('defaults new settings for a room saved before claim size existed', () => {
+      const room = makeRoom({ playerCount: 2 });
+      const json = room.toJSON() as { settings: Record<string, unknown> };
+      json.settings = { timerSeconds: 45 };
+      expect(YipYapRoom.fromJSON(json).settings).toEqual({
+        timerSeconds: 45,
+        claimSize: null,
+        claimSizeHeadCount: null,
+      });
     });
   });
 
-  describe('serialization', () => {
-    it('round-trips full state through toJSON/fromJSON', () => {
-      const room = makeRoom({ playerCount: 4 });
-      room.startRound();
-      const teamAssignments = new Map<string, TeamId | undefined>();
-      for (const p of room.players.values()) teamAssignments.set(p.id, p.team);
-      const expectedTeamWords = { ...room.teamWords };
-
-      const json = room.toJSON();
-      const restored = YipYapRoom.fromJSON(json);
-
-      expect(restored.phase).toBe(YipYapPhase.ROUND);
-      expect(restored.teamWords).toEqual(expectedTeamWords);
-      expect(restored.respondingState).toBeUndefined();
-      expect(restored.outcome).toBeUndefined();
-      expect(restored.winningTeam).toBeUndefined();
-      for (const [id, team] of teamAssignments) {
-        expect(restored.getPlayer(id)!.team).toBe(team);
-      }
-    });
-
-    it('round-trips wrong-clap outcome', () => {
-      const room = makeRoom({ playerCount: 4 });
-      room.startRound();
-      forceTeams(room);
-      room.endRound({ losingPlayerId: 'p3' });
-
-      const restored = YipYapRoom.fromJSON(room.toJSON());
-
-      expect(restored.phase).toBe(YipYapPhase.GAME_OVER);
-      expect(restored.outcome).toBe('wrong-clap');
-      expect(restored.winningTeam).toBe(1);
-      expect(restored.clappingPlayerId).toBe('p3');
-      expect(restored.losingPlayerId).toBe('p3');
-      expect(restored.getPlayer('p3')!.points).toBe(-1);
-      const reveal = restored.getFullReveal();
-      expect(reveal.outcome).toBe('wrong-clap');
-      expect(reveal.losingPlayerId).toBe('p3');
-    });
-
-    it('round-trips responding state mid-round', () => {
-      const room = makeRoom({ playerCount: 4 });
-      room.startRound();
-      forceTeams(room);
-      room.correctClap({ clappingPlayerId: 'p1' });
-      const startedAt = room.respondingState!.startedAt;
-
-      const restored = YipYapRoom.fromJSON(room.toJSON());
-
-      expect(restored.phase).toBe(YipYapPhase.ROUND);
-      expect(restored.respondingState).toBeDefined();
-      expect(restored.respondingState!.clapperId).toBe('p1');
-      expect(restored.respondingState!.clapperTeam).toBe(1);
-      expect(restored.respondingState!.startedAt).toBe(startedAt);
-    });
-
-    it('round-trips guess-correct outcome', () => {
-      const room = makeRoom({ playerCount: 4 });
-      room.startRound();
-      forceTeams(room);
-      room.correctClap({ clappingPlayerId: 'p1' });
-      room.resolveGuess({ guessedCorrectly: true });
-
-      const restored = YipYapRoom.fromJSON(room.toJSON());
-
-      expect(restored.phase).toBe(YipYapPhase.GAME_OVER);
-      expect(restored.outcome).toBe('guess-correct');
-      expect(restored.winningTeam).toBe(2);
-      expect(restored.clappingPlayerId).toBe('p1');
-      expect(restored.respondingState).toBeUndefined();
-      expect(restored.getPlayer('p3')!.points).toBe(1);
-      expect(restored.getPlayer('p4')!.points).toBe(1);
+  describe('resetToLobby', () => {
+    it('drops removed players and clears every round field', () => {
+      const room = makeRound();
+      room.removePlayer('b3');
+      clapAndLock({ room, clapper: 'a1', picks: ['a2'] });
+      room.expireGuess();
+      room.resetToLobby();
+      expect(room.players.has('b3')).toBe(false);
+      expect(room.toDTO()).toMatchObject({ phase: YipYapPhase.LOBBY, round: null, reveal: null, readyIds: [] });
+      expect(room.teamWords).toEqual({ 1: '', 2: '' } satisfies Record<TeamId, string>);
     });
   });
+});
 
-  describe('rejoin payload (server-restart)', () => {
-    it('toJSON+fromJSON preserves every player team field', () => {
-      const room = makeRoom({ playerCount: 4 });
-      room.startRound();
-      const expectedTeams = new Map<string, TeamId | undefined>();
-      for (const p of room.players.values()) expectedTeams.set(p.id, p.team);
+describe('YipYapRoom persistence of kicks and the host hand back', () => {
+  it('a restart keeps the hand back for the original host', () => {
+    const room = new YipYapRoom('SEAT', 'h');
+    room.addPlayer('h', 'Host', 'sh');
+    room.addPlayer('b', 'Bob', 'sb');
+    room.getPlayer('h')!.connected = false;
+    room.handOffHost('b');
 
-      const restored = YipYapRoom.fromJSON(room.toJSON());
-
-      for (const [id, team] of expectedTeams) {
-        expect(restored.getPlayer(id)!.team).toBe(team);
-      }
-    });
-
-    it('getPrivateRoundStateFor after restore returns each player their own team word, never the opposing word', () => {
-      const room = makeRoom({ playerCount: 4 });
-      room.startRound();
-      const expectedTeamWords = { ...room.teamWords };
-      const expectedTeams = new Map<string, TeamId | undefined>();
-      for (const p of room.players.values()) expectedTeams.set(p.id, p.team);
-
-      const restored = YipYapRoom.fromJSON(room.toJSON());
-
-      for (const [id, team] of expectedTeams) {
-        const priv = restored.getPrivateRoundStateFor({ playerId: id });
-        expect(priv).not.toBeNull();
-        expect(priv!.team).toBe(team);
-        expect(priv!.secretWord).toBe(expectedTeamWords[team!]);
-        const otherTeam: TeamId = priv!.team === 1 ? 2 : 1;
-        expect(priv!.secretWord).not.toBe(expectedTeamWords[otherTeam]);
-      }
-    });
-
-    it('disconnected player can rejoin and still learn their team and secret word', () => {
-      const room = makeRoom({ playerCount: 4 });
-      room.startRound();
-      const target = room.getPlayer('p2')!;
-      const expectedTeam = target.team!;
-      const expectedWord = room.teamWords[expectedTeam];
-
-      target.connected = false;
-      target.disconnectedAt = Date.now();
-
-      const priv = room.getPrivateRoundStateFor({ playerId: 'p2' });
-      expect(priv).not.toBeNull();
-      expect(priv!.team).toBe(expectedTeam);
-      expect(priv!.secretWord).toBe(expectedWord);
-    });
-  });
-
-  describe('points across rounds', () => {
-    it('points accumulate across multiple rounds', () => {
-      const room = makeRoom({ playerCount: 4 });
-
-      // round 1: p3 clapped wrong (on team 2) → team 1 +1, p3 -1
-      room.startRound();
-      forceTeams(room);
-      room.endRound({ losingPlayerId: 'p3' });
-      room.startNewRound();
-      expect(room.getPlayer('p1')!.points).toBe(1);
-      expect(room.getPlayer('p2')!.points).toBe(1);
-      expect(room.getPlayer('p3')!.points).toBe(-1);
-      expect(room.getPlayer('p4')!.points).toBe(0);
-
-      // round 2: p1 (team 1) clapped right, opposing team guessed it → team 2 +1
-      room.startRound();
-      forceTeams(room);
-      room.correctClap({ clappingPlayerId: 'p1' });
-      room.resolveGuess({ guessedCorrectly: true });
-
-      expect(room.getPlayer('p1')!.points).toBe(1);
-      expect(room.getPlayer('p2')!.points).toBe(1);
-      expect(room.getPlayer('p3')!.points).toBe(0);
-      expect(room.getPlayer('p4')!.points).toBe(1);
-    });
-
-    it('points round-trip through toJSON/fromJSON', () => {
-      const room = makeRoom({ playerCount: 4 });
-      room.startRound();
-      forceTeams(room);
-      room.endRound({ losingPlayerId: 'p3' });
-
-      const restored = YipYapRoom.fromJSON(room.toJSON());
-
-      expect(restored.getPlayer('p1')!.points).toBe(1);
-      expect(restored.getPlayer('p2')!.points).toBe(1);
-      expect(restored.getPlayer('p3')!.points).toBe(-1);
-      expect(restored.getPlayer('p4')!.points).toBe(0);
-    });
-  });
-
-  describe('mid-game join', () => {
-    it('new player joining during ROUND has no team and getPrivateRoundStateFor returns null', () => {
-      const room = makeRoom({ playerCount: 4 });
-      room.startRound();
-      room.addPlayer('late', 'LatePlayer', 'sockLate');
-      const late = room.getPlayer('late')!;
-      expect(late.team).toBeUndefined();
-      expect(room.getPrivateRoundStateFor({ playerId: 'late' })).toBeNull();
-      const payload = buildGameState({ room, playerId: 'late' });
-      expect(payload).not.toBeNull();
-      expect(payload!.phase).toBe(YipYapPhase.ROUND);
-      expect(payload!.public).toBeTruthy();
-      expect(payload!.public!.words).toHaveLength(18);
-      expect(payload!.private).toBeNull();
-    });
-
-    it('new player joining during ROUND gets assigned a team on next startRound', () => {
-      const room = makeRoom({ playerCount: 4 });
-      room.startRound();
-      forceTeams(room);
-      room.addPlayer('late', 'LatePlayer', 'sockLate');
-      expect(room.getPlayer('late')!.team).toBeUndefined();
-
-      room.endRound({ losingPlayerId: 'p1' });
-      room.startNewRound();
-      room.startRound();
-
-      const late = room.getPlayer('late')!;
-      expect(late.team === 1 || late.team === 2).toBe(true);
-      const priv = room.getPrivateRoundStateFor({ playerId: 'late' });
-      expect(priv).not.toBeNull();
-      expect(priv!.team).toBe(late.team);
-      expect(priv!.secretWord).toBe(room.teamWords[late.team!]);
-    });
-  });
-
-  describe('buildGameState', () => {
-    it('returns null in LOBBY phase', () => {
-      const room = makeRoom({ playerCount: 4 });
-      expect(buildGameState({ room, playerId: 'p1' })).toBeNull();
-    });
-
-    it('ROUND payload uses keys public and private (regression guard against publicRound/privateRound)', () => {
-      const room = makeRoom({ playerCount: 4 });
-      room.startRound();
-      const payload = buildGameState({ room, playerId: 'p1' });
-      expect(payload).not.toBeNull();
-      expect(payload!.phase).toBe(YipYapPhase.ROUND);
-      expect(Object.prototype.hasOwnProperty.call(payload, 'public')).toBe(true);
-      expect(Object.prototype.hasOwnProperty.call(payload, 'private')).toBe(true);
-      expect(Object.prototype.hasOwnProperty.call(payload, 'publicRound')).toBe(false);
-      expect(Object.prototype.hasOwnProperty.call(payload, 'privateRound')).toBe(false);
-      expect(payload!.public).toBeTruthy();
-      expect(payload!.public!.words).toHaveLength(18);
-      expect(payload!.public!.responding).toBeUndefined();
-      expect(payload!.private).toBeTruthy();
-    });
-
-    it('GAME_OVER payload uses key reveal (regression guard)', () => {
-      const room = makeRoom({ playerCount: 4 });
-      room.startRound();
-      forceTeams(room);
-      room.endRound({ losingPlayerId: 'p1' });
-      const payload = buildGameState({ room, playerId: 'p1' });
-      expect(payload).not.toBeNull();
-      expect(payload!.phase).toBe(YipYapPhase.GAME_OVER);
-      expect(Object.prototype.hasOwnProperty.call(payload, 'reveal')).toBe(true);
-      expect(Object.prototype.hasOwnProperty.call(payload, 'public')).toBe(false);
-      expect(Object.prototype.hasOwnProperty.call(payload, 'private')).toBe(false);
-    });
-
-    it('GAME_OVER reveal contains team1Word, team2Word, outcome, winningTeam, and players[]', () => {
-      const room = makeRoom({ playerCount: 4 });
-      room.startRound();
-      forceTeams(room);
-      const expectedTeam1Word = room.teamWords[1];
-      const expectedTeam2Word = room.teamWords[2];
-
-      room.endRound({ losingPlayerId: 'p3' });
-      const payload = buildGameState({ room, playerId: 'p1' });
-
-      expect(payload!.reveal).toBeTruthy();
-      expect(payload!.reveal!.team1Word).toBe(expectedTeam1Word);
-      expect(payload!.reveal!.team2Word).toBe(expectedTeam2Word);
-      expect(payload!.reveal!.outcome).toBe('wrong-clap');
-      expect(payload!.reveal!.winningTeam).toBe(1);
-      expect(payload!.reveal!.clappingPlayerId).toBe('p3');
-      expect(payload!.reveal!.players).toHaveLength(4);
-    });
+    const json = JSON.parse(JSON.stringify(room.toJSON()));
+    expect(json).toMatchObject({ kickedIds: [], hostHandback: { originalHostId: 'h', interimHostId: 'b' } });
+    const restored = YipYapRoom.fromJSON(json);
+    expect(restored.reclaimHost('h')).toBe(true);
+    expect(restored.hostId).toBe('h');
   });
 });

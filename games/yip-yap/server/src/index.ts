@@ -1,8 +1,8 @@
 import type express from 'express';
 import { createGameServer, RoomManager, MetricsCollector, JsonFileStore, logger } from '@games/server-core';
-import { YipYapPhase, type YipYapRejoinGame } from '@games/yip-yap-shared';
+import { YipYapPhase } from '@games/yip-yap-shared';
 import { YipYapRoom } from './YipYapRoom.js';
-import { registerGameHandlers } from './handlers/gameHandlers.js';
+import { armGuessTimer, registerGameHandlers } from './handlers/gameHandlers.js';
 
 const ROOMS_PATH = process.env.ROOMS_PATH || '/data/rooms.json';
 const METRICS_PATH = process.env.METRICS_PATH || '/data/metrics.json';
@@ -17,21 +17,6 @@ const rooms = new RoomManager<YipYapRoom>({
   roomFactory: (code, hostId) => new YipYapRoom(code, hostId),
   roomFromJSON: (data) => YipYapRoom.fromJSON(data),
 });
-
-function buildGameState(room: YipYapRoom, playerId: string): YipYapRejoinGame | null {
-  if (room.phase === YipYapPhase.LOBBY) return null;
-  if (room.phase === YipYapPhase.ROUND) {
-    return {
-      phase: room.phase,
-      public: room.getPublicRoundState(),
-      private: room.getPrivateRoundStateFor({ playerId }),
-    };
-  }
-  return {
-    phase: room.phase,
-    reveal: room.getFullReveal(),
-  };
-}
 
 function redirectOldDomain(app: express.Express) {
   app.use((req, res, next) => {
@@ -53,8 +38,14 @@ createGameServer<YipYapRoom>({
 
   customRoutes: redirectOldDomain,
 
+  // A guess open at restart keeps its remaining time (or fails at once if the timer ran out while down)
+  onRoomRestored: (room, io) => {
+    if (room.phase !== YipYapPhase.ROUND || !room.guessing) return;
+    armGuessTimer({ room, io, metrics });
+  },
+
   lobbyCallbacks: {
-    buildGameState,
+    buildGameState: (room, playerId) => room.buildRejoinState({ playerId }),
     onMidGameJoin: (room, playerId) => {
       logger.info('game', 'Mid-game player joined as spectator until next round', {
         room: room.code,

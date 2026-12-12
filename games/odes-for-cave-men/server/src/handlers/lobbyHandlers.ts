@@ -5,7 +5,7 @@ import type { TeamId } from '@games/odes-for-cave-men-shared';
 
 export function registerCaveLobbyHandlers(
   ctx: SocketContext<CaveRoom>,
-  buildGameState?: (room: CaveRoom) => object | null,
+  buildGameState?: (room: CaveRoom, playerId: string) => object | null,
 ) {
   const { io, socket, rooms } = ctx;
 
@@ -25,10 +25,8 @@ export function registerCaveLobbyHandlers(
     // During active games, only allow unassigned mid-game joiners to pick a team
     if (room.isGameActive() && oldTeam) return;
 
-    if (oldTeam) socket.leave(`${room.code}:team${oldTeam}`);
     player.team = team;
     room.touch();
-    if (team) socket.join(`${room.code}:team${team}`);
 
     logger.info('room', 'Player changed team', { room: room.code, player: player.name, from: oldTeam, to: team });
     io.to(room.code).emit('team:updated', { players: room.playerDTOs() });
@@ -36,7 +34,7 @@ export function registerCaveLobbyHandlers(
     // Mid-game joiner picked a team — send them full game state
     if (room.isGameActive() && team) {
       socket.emit('room:mid-game-ready', {
-        game: buildGameState?.(room) ?? null,
+        game: buildGameState?.(room, playerId) ?? null,
         room: room.toDTO(),
       });
     }
@@ -53,16 +51,9 @@ export function registerCaveLobbyHandlers(
     const target = room.getPlayer(targetPlayerId);
     if (!target) return;
 
-    const oldTeam = target.team;
-    if (oldTeam === team) return;
+    if (target.team === team) return;
     target.team = team;
     room.touch();
-
-    const targetSocket = io.sockets.sockets.get(target.socketId);
-    if (targetSocket) {
-      if (oldTeam) targetSocket.leave(`${room.code}:team${oldTeam}`);
-      if (team) targetSocket.join(`${room.code}:team${team}`);
-    }
 
     logger.info('room', 'Host assigned player to team', { room: room.code, player: target.name, team });
     io.to(room.code).emit('team:updated', { players: room.playerDTOs() });
@@ -74,8 +65,8 @@ export function registerCaveLobbyHandlers(
     if (!playerId) return;
     const room = rooms.getRoomForPlayer(playerId);
     if (!room || room.hostId !== playerId || room.isGameActive()) return;
-    if (teamNames.A !== undefined) room.teamNames.A = teamNames.A.trim().slice(0, 20) || 'Team A';
-    if (teamNames.B !== undefined) room.teamNames.B = teamNames.B.trim().slice(0, 20) || 'Team B';
+    if (typeof teamNames?.A === 'string') room.teamNames.A = teamNames.A.trim().slice(0, 20) || 'Team A';
+    if (typeof teamNames?.B === 'string') room.teamNames.B = teamNames.B.trim().slice(0, 20) || 'Team B';
     io.to(room.code).emit('team-names:updated', { teamNames: room.teamNames });
     logger.debug('room', 'Team names updated', { room: room.code, teamNames: room.teamNames });
   });
@@ -88,11 +79,13 @@ export function registerCaveLobbyHandlers(
     if (!room || playerId !== room.hostId) return;
     if (room.isGameActive()) return;
 
-    if (settings.rounds !== undefined) {
-      room.settings.rounds = settings.rounds === null ? null : Math.max(1, Math.min(10, settings.rounds));
+    const { rounds, timerSeconds } = settings;
+    if (rounds === null) room.settings.rounds = null;
+    if (typeof rounds === 'number' && Number.isFinite(rounds)) {
+      room.settings.rounds = Math.max(1, Math.min(10, rounds));
     }
-    if (settings.timerSeconds !== undefined) {
-      room.settings.timerSeconds = Math.max(30, Math.min(180, settings.timerSeconds));
+    if (typeof timerSeconds === 'number' && Number.isFinite(timerSeconds)) {
+      room.settings.timerSeconds = Math.max(30, Math.min(180, timerSeconds));
     }
     room.touch();
     io.to(room.code).emit('settings:updated', { settings: room.settings });
@@ -104,6 +97,7 @@ export function registerCaveLobbyHandlers(
     if (!playerId) return;
     const room = rooms.getRoomForPlayer(playerId);
     if (!room || playerId !== room.hostId) return;
+    if (room.game) return;
 
     const check = room.canStart();
     if (!check.ok) {

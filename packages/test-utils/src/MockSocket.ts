@@ -12,9 +12,14 @@ export interface EmittedEvent {
 
 /** Mock socket that records emitted events and supports .on() for handler registration */
 export class MockSocketClient extends EventEmitter {
-  id = 'mock-socket-id';
+  id: string;
   emitted: EmittedEvent[] = [];
   joinedRooms: Set<string> = new Set();
+
+  constructor(id = 'mock-socket-id') {
+    super();
+    this.id = id;
+  }
 
   override emit(event: string, ...args: unknown[]): boolean {
     if (event === 'newListener' || event === 'removeListener') {
@@ -38,6 +43,11 @@ export class MockSocketClient extends EventEmitter {
         this.emitted.push({ event: `to:${room}:${event}`, args });
       },
     };
+  }
+
+  /** Like socket.io's disconnect(true): runs the 'disconnect' handlers synchronously, before returning */
+  disconnect(_close?: boolean): void {
+    this.trigger('disconnect');
   }
 
   /** Simulate receiving an event from the client */
@@ -91,6 +101,13 @@ export class MockIO {
 export interface MockSocketContextOptions<T extends BaseRoom> {
   roomFactory: (code: string, hostId: string) => T;
   roomFromJSON: (data: any) => T;
+  /**
+   * Give each socket its own id when several share one io. A socket with an explicit id is also registered in
+   * io.sockets.sockets, so takeover and kick find it. The default 'mock-socket-id' socket stays unregistered.
+   */
+  socketId?: string;
+  /** Pass the io, rooms and metrics from an earlier context to put several sockets on one server. */
+  shared?: { io: MockIO; rooms: RoomManager<T>; metrics: MetricsCollector; store: MockStore };
 }
 
 /** Create a full SocketContext<T> with mocks for testing handlers */
@@ -104,16 +121,19 @@ export function createMockSocketContext<T extends BaseRoom>(
   store: MockStore;
   metrics: MetricsCollector;
 } {
-  const store = new MockStore();
-  const rooms = new RoomManager<T>({
-    store,
-    roomFactory: opts.roomFactory,
-    roomFromJSON: opts.roomFromJSON,
-  });
+  const store = opts.shared?.store ?? new MockStore();
+  const rooms =
+    opts.shared?.rooms ??
+    new RoomManager<T>({
+      store,
+      roomFactory: opts.roomFactory,
+      roomFromJSON: opts.roomFromJSON,
+    });
 
-  const socket = new MockSocketClient();
-  const io = new MockIO();
-  const metrics = new MetricsCollector(store);
+  const socket = new MockSocketClient(opts.socketId);
+  const io = opts.shared?.io ?? new MockIO();
+  if (opts.socketId) io.sockets.sockets.set(socket.id, socket);
+  const metrics = opts.shared?.metrics ?? new MetricsCollector(store);
 
   let playerId: string | null = null;
 

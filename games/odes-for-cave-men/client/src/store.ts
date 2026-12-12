@@ -1,9 +1,6 @@
 import { create } from 'zustand';
-import { GamePhase } from '@games/odes-for-cave-men-shared';
-import type { WordCard, TeamId, CaveRoundArchiveEntry } from '@games/odes-for-cave-men-shared';
+import type { GamePhase, WordCard, TeamId, CaveRoundArchiveEntry } from '@games/odes-for-cave-men-shared';
 export { SESSION_KEY } from './constants';
-export { GamePhase };
-export type { WordCard };
 
 export interface ReviewCard extends WordCard {
   originalPoints: number;
@@ -81,12 +78,15 @@ export const initialState = {
   kickReason: null,
 };
 
+let errorClearTimer: ReturnType<typeof setTimeout> | undefined;
+
 export const useGameStore = create<GameStore>((set) => ({
   ...initialState,
   setPlayerName: (name) => set({ playerName: name }),
   setError: (msg) => {
+    clearTimeout(errorClearTimer);
     set({ error: msg });
-    if (msg) setTimeout(() => set({ error: null }), 4000);
+    if (msg) errorClearTimer = setTimeout(() => set({ error: null }), 4000);
   },
   reset: () => set(initialState),
 }));

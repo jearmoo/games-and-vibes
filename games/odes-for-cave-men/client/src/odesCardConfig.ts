@@ -1,4 +1,5 @@
 import type { SwipeZoneMapping, SwipeHint, ActionButtonConfig } from '@games/client-core';
+import type { WordResolvePayload } from '@games/odes-for-cave-men-shared';
 
 export const ODES_ZONES: SwipeZoneMapping[] = [
   {
@@ -93,7 +94,7 @@ export const BUTTON_ROWS: ActionButtonConfig[][] = [
   ],
 ];
 
-export const OUTCOME_MAP: Record<string, { result: string; points: number }> = {
+export const OUTCOME_MAP: Record<string, Omit<WordResolvePayload, 'index'>> = {
   got1: { result: 'correct', points: 1 },
   got3: { result: 'correct', points: 3 },
   skip: { result: 'skipped', points: -1 },

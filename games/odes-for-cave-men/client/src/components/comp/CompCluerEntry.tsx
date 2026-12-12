@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { useCompStore } from '../../compStore';
+import { motion } from 'motion/react';
+import { fadeInMotion } from '@games/client-core';
 
 export default function CompCluerEntry() {
   const cluerName = useCompStore((s) => s.cluerName);
@@ -21,7 +23,7 @@ export default function CompCluerEntry() {
   };
 
   return (
-    <div className="h-full flex flex-col items-center justify-center p-6 pt-12 gap-6 animate-fade-in">
+    <motion.div {...fadeInMotion} className="h-full flex flex-col items-center justify-center p-6 pt-12 gap-6">
       <div className="text-gray-400 text-sm text-center">Who's clueing this round?</div>
 
       {/* Existing player chips */}
@@ -52,7 +54,7 @@ export default function CompCluerEntry() {
 
       {/* New player input — always visible on first round, toggled after */}
       {(!hasPlayers || showInput) && (
-        <div className="w-full max-w-xs space-y-3 animate-fade-in">
+        <motion.div {...fadeInMotion} className="w-full max-w-xs space-y-3">
           <input
             value={cluerName}
             onChange={(e) => setCluerName(e.target.value)}
@@ -70,12 +72,12 @@ export default function CompCluerEntry() {
           >
             Go!
           </button>
-        </div>
+        </motion.div>
       )}
 
       <div className="text-gray-600 text-xs text-center max-w-xs">
         Pass the phone to the cluer face-down. They'll see the word when they tap Go.
       </div>
-    </div>
+    </motion.div>
   );
 }

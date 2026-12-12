@@ -1,7 +1,7 @@
 import { Component, useEffect, useSyncExternalStore, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { KickedScreen } from '@games/client-core';
-import { useGameStore, useMyRole } from './store';
+import { KickedScreen, useWakeLock, fadeInMotion, slideUpMotion } from '@games/client-core';
+import { useGameStore, useMyRole, useMyPlayer } from './store';
 import { useCompStore } from './compStore';
 
 function usePathname(): string {
@@ -44,6 +44,11 @@ export default function App() {
   const isPass = pathname === '/pass';
   const compPhase = useCompStore((s) => s.phase);
 
+  // Keep the screen awake while a game runs, online or pass the phone
+  const onlineGameRunning = !!phase && phase !== 'LOBBY' && phase !== 'GAME_OVER';
+  const passGameRunning = compPhase !== 'setup' && compPhase !== 'game-over';
+  useWakeLock(isPass ? passGameRunning : onlineGameRunning);
+
   // Sync URL → store active flag
   useEffect(() => {
     if (isPass && !useCompStore.getState().active) {
@@ -78,16 +83,16 @@ export default function App() {
   if (!phase)
     return (
       <>
+        {/* HomeScreen shows its own errors under the form */}
         <HomeScreen />
         <FloatingHelpButton />
         {!connected && <ReconnectBanner />}
-        {error && <ErrorToast message={error} />}
       </>
     );
 
   return (
     <div className="h-full flex flex-col">
-      {(phase === 'LOBBY' || (phase as string) === 'TEAM_SELECT') && <FloatingHelpButton />}
+      {phase === 'LOBBY' && <FloatingHelpButton />}
       {phase !== 'LOBBY' && <ScoreBoard />}
       <div className="flex-1 min-h-0 overflow-auto">
         <AnimatePresence mode="wait">
@@ -130,12 +135,15 @@ function CompRouter({ phase }: { phase: string }) {
 
 function ScreenRouter({ phase }: { phase: string }) {
   const role = useMyRole();
+  const me = useMyPlayer();
+
+  // A teamless player in a running game (mid game joiner, or unassigned at start) picks a team first
+  const gameRunning = phase !== 'LOBBY' && phase !== 'GAME_OVER';
+  if (gameRunning && me && !me.team) return <TeamSelectScreen />;
 
   switch (phase) {
     case 'LOBBY':
       return <LobbyScreen />;
-    case 'TEAM_SELECT':
-      return <TeamSelectScreen />;
     case 'READY':
       return <ReadyScreen />;
     case 'PLAYING': {
@@ -169,19 +177,22 @@ function FloatingHelpButton() {
 
 function ReconnectBanner() {
   return (
-    <div className="fixed top-0 left-0 right-0 z-50 bg-amber-600/90 text-white text-center text-sm py-1.5 animate-fade-in">
+    <motion.div
+      {...fadeInMotion}
+      className="fixed top-0 left-0 right-0 z-50 bg-amber-600/90 text-white text-center text-sm py-1.5"
+    >
       <span className="animate-pulse">Reconnecting...</span>
-    </div>
+    </motion.div>
   );
 }
 
 function ErrorToast({ message }: { message: string }) {
   return (
-    <div className="fixed bottom-4 left-4 right-4 z-50 flex justify-center animate-slide-up">
+    <motion.div {...slideUpMotion} className="fixed top-4 left-4 right-4 z-50 flex justify-center pointer-events-none">
       <div className="glass-card border border-red-500/30 rounded-xl px-4 py-3 text-sm text-red-400 max-w-sm">
         {message}
       </div>
-    </div>
+    </motion.div>
   );
 }
 

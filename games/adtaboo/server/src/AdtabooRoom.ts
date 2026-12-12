@@ -34,7 +34,7 @@ export class AdtabooRoom extends BaseRoom<AdtabooPlayer> {
 
   private timer: ReturnType<typeof setTimeout> | null = null;
   private onTimerExpired: (() => void) | null = null;
-  private _refreshingWord: boolean = false;
+  private refreshingWord: Record<TeamId, boolean> = { A: false, B: false };
 
   constructor(code: string, hostId: string) {
     super(code, hostId, { rounds: null, timerSeconds: 60, wordsPerTurn: 5, maxTabooWords: 20 });
@@ -58,7 +58,7 @@ export class AdtabooRoom extends BaseRoom<AdtabooPlayer> {
   }
 
   override playerDTOs(): AdtabooPlayerDTO[] {
-    return Array.from(this.players.values()).map((p) => ({
+    return this.getActivePlayers().map((p) => ({
       id: p.id,
       name: p.name,
       team: p.team,
@@ -82,6 +82,7 @@ export class AdtabooRoom extends BaseRoom<AdtabooPlayer> {
         removedReason: p.removedReason,
       })),
       teamNames: this.teamNames,
+      ...this.serializeSeatRules(),
       ...this.serializeGameState(),
     };
   }
@@ -112,8 +113,7 @@ export class AdtabooRoom extends BaseRoom<AdtabooPlayer> {
   // --- BaseRoom abstract implementations ---
 
   protected onPlayerRemoved(playerId: string): void {
-    if (this.tabooMasters.A === playerId) this.tabooMasters.A = null;
-    if (this.tabooMasters.B === playerId) this.tabooMasters.B = null;
+    this.releaseTabooMaster(playerId);
   }
 
   isGameActive(): boolean {
@@ -140,7 +140,7 @@ export class AdtabooRoom extends BaseRoom<AdtabooPlayer> {
     this.onTimerExpired = null;
   }
 
-  resetToLobby(): void {
+  protected onResetToLobby(): void {
     for (const [id, player] of this.players) {
       if (player.removed) this.players.delete(id);
     }
@@ -170,9 +170,24 @@ export class AdtabooRoom extends BaseRoom<AdtabooPlayer> {
     const player = this.getPlayer(playerId);
     if (!player || player.team !== team) return false;
     this.tabooMasters[team] = playerId;
-    if (this.game) this.game.tabooMasters[team] = playerId;
     this.touch();
     return true;
+  }
+
+  /**
+   * Takes the TM role off a departing player. During a game it passes to a connected teammate so setup and buzzing
+   * never wait on someone who is gone; in the lobby the host picks again. Returns true when a slot changed.
+   */
+  releaseTabooMaster(playerId: string): boolean {
+    let changed = false;
+    for (const team of ['A', 'B'] as const) {
+      if (this.tabooMasters[team] !== playerId) continue;
+      const successor = this.isGameActive() ? this.getTeamPlayers(team).find((p) => p.id !== playerId) : undefined;
+      this.tabooMasters[team] = successor?.id ?? null;
+      changed = true;
+    }
+    if (changed) this.touch();
+    return changed;
   }
 
   ensureTabooMaster(team: TeamId): string | null {
@@ -185,14 +200,12 @@ export class AdtabooRoom extends BaseRoom<AdtabooPlayer> {
     const connectedPlayers = this.getTeamPlayers(team);
     if (connectedPlayers.length > 0) {
       this.tabooMasters[team] = connectedPlayers[0].id;
-      if (this.game) this.game.tabooMasters[team] = connectedPlayers[0].id;
       return connectedPlayers[0].id;
     }
     // Fallback: any non-removed player on this team (even disconnected)
     const anyTeamPlayer = Array.from(this.players.values()).find((p) => p.team === team && !p.removed);
     if (anyTeamPlayer) {
       this.tabooMasters[team] = anyTeamPlayer.id;
-      if (this.game) this.game.tabooMasters[team] = anyTeamPlayer.id;
       return anyTeamPlayer.id;
     }
     return null;
@@ -217,7 +230,6 @@ export class AdtabooRoom extends BaseRoom<AdtabooPlayer> {
       scores: { A: 0, B: 0 },
       challenges: { A: emptyChallenge(), B: emptyChallenge() },
       timerEnd: null,
-      tabooMasters: { ...this.tabooMasters },
       turnResults: { A: null, B: null },
     };
     this.pickDefaultClueGiver('A');
@@ -284,9 +296,9 @@ export class AdtabooRoom extends BaseRoom<AdtabooPlayer> {
     if (!this.game || this.game.phase !== GamePhase.PARALLEL_SETUP) return null;
     const challenge = this.game.challenges[forTeam];
     if (cardIndex < 0 || cardIndex >= challenge.cards.length) return null;
-    if (this._refreshingWord) return null;
+    if (this.refreshingWord[forTeam]) return null;
 
-    this._refreshingWord = true;
+    this.refreshingWord[forTeam] = true;
     try {
       const words = await fetchWords(1);
       if (words.length === 0 || !this.game) return null;
@@ -294,7 +306,7 @@ export class AdtabooRoom extends BaseRoom<AdtabooPlayer> {
       this.touch();
       return words[0];
     } finally {
-      this._refreshingWord = false;
+      this.refreshingWord[forTeam] = false;
     }
   }
 
@@ -310,7 +322,6 @@ export class AdtabooRoom extends BaseRoom<AdtabooPlayer> {
 
   unconfirmChallenge(forTeam: TeamId): boolean {
     if (!this.game || this.game.phase !== GamePhase.PARALLEL_SETUP) return false;
-    if (this.bothChallengesReady()) return false;
     this.game.challenges[forTeam].ready = false;
     this.touch();
     return true;
@@ -429,6 +440,7 @@ export class AdtabooRoom extends BaseRoom<AdtabooPlayer> {
   undoBuzzTabooWord(word: string): number | null {
     const challenge = this.getActiveChallenge();
     if (!challenge || !this.game) return null;
+    if (!challenge.tabooWords.includes(word)) return null;
     const current = challenge.tabooBuzzes[word] || 0;
     if (current <= 0) return null;
     challenge.tabooBuzzes[word] = current - 1;
@@ -465,7 +477,7 @@ export class AdtabooRoom extends BaseRoom<AdtabooPlayer> {
     }
   }
 
-  /** Lock in review and advance to next phase. Called by opposing team's TM. */
+  /** Lock in review and advance to next phase. Called by the cluer, or the host when the cluer is disconnected. */
   lockInReview(): { nextPhase: GamePhase } | null {
     if (!this.game) return null;
 
@@ -503,7 +515,7 @@ export class AdtabooRoom extends BaseRoom<AdtabooPlayer> {
     const opposingTeam = this.getOpposingTeam(team);
     const clueGiver = challenge.clueGiverId ? this.getPlayer(challenge.clueGiverId) : null;
     const opposingTM = this.tabooMasters[opposingTeam] ? this.getPlayer(this.tabooMasters[opposingTeam]!) : null;
-    const data: import('@games/adtaboo-shared').TeamRoundData = {
+    const data: TeamRoundData = {
       cards: challenge.cards.map((c) => ({ ...c })),
       tabooWords: [...challenge.tabooWords],
       tabooBuzzes: { ...challenge.tabooBuzzes },
@@ -551,6 +563,7 @@ export class AdtabooRoom extends BaseRoom<AdtabooPlayer> {
     room.roundHistory = data.roundHistory ?? [];
     room.game = data.game ?? null;
     room.restorePlayers(data);
+    room.restoreSeatRules(data);
     return room;
   }
 }

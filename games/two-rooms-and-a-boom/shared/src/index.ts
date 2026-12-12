@@ -1,4 +1,5 @@
 import type { BasePlayer, BasePlayerDTO, RoomDTO, RoomSettings } from '@games/server-core';
+import type { DeckEntry } from './roles.js';
 
 export * from './roles.js';
 
@@ -9,22 +10,13 @@ export const TwoRoomsPhase = {
 
 export type TwoRoomsPhase = (typeof TwoRoomsPhase)[keyof typeof TwoRoomsPhase];
 
-export interface TwoRoomsPlayer extends BasePlayer {}
+export type TwoRoomsPlayer = BasePlayer;
 
-export interface TwoRoomsPlayerDTO extends BasePlayerDTO {
-  /** True during REVEAL if this player was dealt a card. Never reveals *which* card. */
-  hasRole: boolean;
-}
+export type TwoRoomsPlayerDTO = BasePlayerDTO;
 
 export interface TwoRoomsSettings extends RoomSettings {
   /** Selected deck-item ids (packs + singles). President/Bomber are always implied. */
   selectedItemIds: string[];
-}
-
-/** One card and how many copies are in the dealt deck. */
-export interface DeckCount {
-  roleId: string;
-  count: number;
 }
 
 /** Server-side game state, persisted via serializeGameState. */
@@ -33,7 +25,7 @@ export interface TwoRoomsGameState {
   /** playerId -> roleId dealt to them. */
   assignments: Record<string, string>;
   /** The full deck that was dealt (card id + copies), for the in-game role list. */
-  composition: DeckCount[];
+  composition: DeckEntry[];
 }
 
 /** A single player's private card, only ever sent to that player. */
@@ -48,7 +40,7 @@ export interface TwoRoomsRoomDTO extends RoomDTO {
   /** Number of players holding a card during REVEAL. */
   assignedCount: number;
   /** During REVEAL, the cards in play (everyone may see this). Empty in lobby. */
-  composition: DeckCount[];
+  composition: DeckEntry[];
 }
 
 export const TwoRoomsEvent = {
@@ -72,22 +64,11 @@ export interface UpdateRolesPayload {
   selectedItemIds: string[];
 }
 
-export interface RolesUpdatedPayload {
-  selectedItemIds: string[];
-}
-
+/** Also the snapshot returned to a reconnecting player via the lobby `game` field. */
 export interface GameStartedPayload {
   phase: TwoRoomsPhase;
   /** Null if this connection was not dealt a card (e.g. joined after the deal). */
   role: PrivateRole | null;
   assignedCount: number;
-  composition: DeckCount[];
-}
-
-/** Snapshot returned to a reconnecting player via the lobby `game` field. */
-export interface TwoRoomsRejoinGame {
-  phase: TwoRoomsPhase;
-  role: PrivateRole | null;
-  assignedCount: number;
-  composition: DeckCount[];
+  composition: DeckEntry[];
 }

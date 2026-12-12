@@ -39,29 +39,31 @@ apps/
 
 ## Getting Started
 
-**Prerequisites**: Node.js 18+, pnpm
+**Prerequisites**: Node.js 20+, pnpm
 
 ```bash
 pnpm install          # Install all workspace dependencies
-pnpm run dev:adtaboo  # Run Adtaboo server (4040) + client (5173)
-pnpm run dev:charades # Run Charades server (4050) + client (5173)
-pnpm run dev:cave     # Run Odes for Cave Men server (4060) + client (5173)
-pnpm run dev:yip-yap    # Run Yip Yap server (4070) + client (5173)
-pnpm run dev:decrypto   # Run Decrypto server (4090) + client (5176)
-pnpm run dev:landing  # Run landing page (3000)
+pnpm run dev:adtaboo  # Run Adtaboo server + client
+pnpm run dev:charades # Run Charades server + client
+pnpm run dev:cave     # Run Odes for Cave Men server + client
+pnpm run dev:yip-yap  # Run Yip Yap server + client
+pnpm run dev:decrypto # Run Decrypto server + client
+pnpm run dev:landing  # Run landing page
 ```
+
+Ports for every game: see the Commands and Deployment sections of [`CLAUDE.md`](CLAUDE.md).
 
 ## Scripts
 
-| Command | Description |
-|---------|-------------|
-| `pnpm install` | Install all workspace dependencies |
-| `pnpm -r build` | Build all packages (server-core -> games -> apps) |
-| `pnpm -r test` | Run all tests |
-| `pnpm run lint` | ESLint across all packages |
-| `pnpm run typecheck` | TypeScript type checking |
-| `pnpm run format` | Auto-format with Prettier |
-| `pnpm run format:check` | Check formatting without writing |
+| Command                 | Description                                                        |
+| ----------------------- | ------------------------------------------------------------------ |
+| `pnpm install`          | Install all workspace dependencies                                 |
+| `pnpm -r build`         | Build all packages (server-core -> games -> apps)                  |
+| `pnpm -r test`          | Run all unit tests (`pnpm run test:e2e` runs the Playwright suite) |
+| `pnpm run lint`         | ESLint across all packages                                         |
+| `pnpm run typecheck`    | TypeScript type checking                                           |
+| `pnpm run format`       | Auto-format with Prettier                                          |
+| `pnpm run format:check` | Check formatting without writing                                   |
 
 ## Deployment
 
@@ -71,24 +73,17 @@ Docker Compose at the repo root with per-game containers. Cloudflare Tunnel rout
 docker compose up -d --build
 ```
 
-| Service | Port | URL |
-|---------|------|-----|
-| Adtaboo | 4040 | adtaboo.jerpi.org |
-| Charades | 4050 | charades.jerpi.org |
-| Odes for Cave Men | 4060 | odes.jerpi.org |
-| Yip Yap | 4070 | yipyap.jerpi.org |
-| Decrypto | 4090 | decrypto.jerpi.org |
-| Landing | 3000 | games.jerpi.org |
+Ports and subdomains: see the Deployment section of the root `CLAUDE.md` (bot ports live in `packages/bot-engine/src/game-server-ports.ts`).
 
 ## Environment Variables
 
 Configure via `.env` file (see `.env.example`):
 
-| Variable | Required | Purpose |
-|----------|----------|---------|
-| `METRICS_TOKEN` | Yes | Bearer token for `/api/metrics` endpoint |
-| `GA_MEASUREMENT_ID` | No | Google Analytics measurement ID (build-time) |
-| `GIT_COMMIT` | No | Git commit hash injected at build time (defaults to `unknown`) |
+| Variable            | Required | Purpose                                                        |
+| ------------------- | -------- | -------------------------------------------------------------- |
+| `METRICS_TOKEN`     | Yes      | Bearer token for `/api/metrics` endpoint                       |
+| `GA_MEASUREMENT_ID` | No       | Google Analytics measurement ID (build-time)                   |
+| `GIT_COMMIT`        | No       | Git commit hash injected at build time (defaults to `unknown`) |
 
 ## Adding a Game
 

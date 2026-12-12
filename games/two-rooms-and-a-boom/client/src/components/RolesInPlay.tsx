@@ -1,4 +1,4 @@
-import { getRole, type DeckCount, type RoleTeam } from '@games/two-rooms-and-a-boom-shared';
+import { getRole, type DeckEntry, type RoleTeam } from '@games/two-rooms-and-a-boom-shared';
 
 const TEAM_DOT: Record<RoleTeam, string> = {
   blue: 'bg-boom-blue',
@@ -17,7 +17,7 @@ const TEAM_LABEL: Record<RoleTeam, string> = { blue: 'Blue', red: 'Red', grey: '
  * colour and a short description. Shared by the lobby preview and the in-game
  * "roles in play" view so both stay identical.
  */
-export default function RolesInPlay({ composition }: { composition: DeckCount[] }) {
+export default function RolesInPlay({ composition }: { composition: DeckEntry[] }) {
   if (composition.length === 0) {
     return <p className="text-gray-500 text-sm">No cards yet.</p>;
   }

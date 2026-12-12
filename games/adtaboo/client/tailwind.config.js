@@ -22,20 +22,6 @@ export default {
           'b-glow': '#f87171',
         },
       },
-      animation: {
-        'glow-a': 'glow-a 2s ease-in-out infinite alternate',
-        'glow-b': 'glow-b 2s ease-in-out infinite alternate',
-      },
-      keyframes: {
-        'glow-a': {
-          '0%': { boxShadow: '0 0 20px rgba(59, 130, 246, 0.3)' },
-          '100%': { boxShadow: '0 0 40px rgba(59, 130, 246, 0.6)' },
-        },
-        'glow-b': {
-          '0%': { boxShadow: '0 0 20px rgba(239, 68, 68, 0.3)' },
-          '100%': { boxShadow: '0 0 40px rgba(239, 68, 68, 0.6)' },
-        },
-      },
     },
   },
   plugins: [],

@@ -138,4 +138,89 @@ describe('BaseRoom', () => {
       expect(room.lastActivity).toBeGreaterThanOrEqual(old);
     });
   });
+
+  describe('leaving and kicks', () => {
+    beforeEach(() => {
+      room.addPlayer('host1', 'Host', 's0');
+      room.addPlayer('p2', 'Bob', 's2');
+    });
+
+    it('a soft removed player keeps their record but loses their socket and roster slot', () => {
+      room.gameActive = true;
+      expect(room.removePlayer('p2')).toBe(true);
+      expect(room.getPlayer('p2')).toMatchObject({ removed: true, connected: false, socketId: '' });
+      expect(room.playerDTOs().map((p) => p.id)).toEqual(['host1']);
+    });
+
+    it('removePlayer of an unknown id is a no op', () => {
+      expect(room.removePlayer('nobody')).toBe(false);
+      expect(room.removedPlayerIds).toEqual([]);
+    });
+
+    it('a mid game kick is remembered until resetToLobby, a lobby kick and a leave are not', () => {
+      room.kickPlayer('p2');
+      expect(room.isKicked('p2')).toBe(false);
+      room.addPlayer('p2', 'Bob', 's2');
+      room.addPlayer('p3', 'Carol', 's3');
+      room.gameActive = true;
+      room.removePlayer('p3');
+      room.kickPlayer('p2');
+      expect(room.isKicked('p2')).toBe(true);
+      expect(room.isKicked('p3')).toBe(false);
+      room.resetToLobby();
+      expect(room.isKicked('p2')).toBe(false);
+    });
+
+    it('names match ignoring case and surrounding whitespace', () => {
+      expect(room.getPlayerByName(' bOB ')?.id).toBe('p2');
+    });
+  });
+
+  describe('host hand back', () => {
+    beforeEach(() => {
+      room.addPlayer('host1', 'Host', 's0');
+      room.addPlayer('p2', 'Bob', 's2');
+      room.addPlayer('p3', 'Carol', 's3');
+    });
+
+    it('an offline host handed off reclaims host once', () => {
+      room.getPlayer('host1')!.connected = false;
+      room.handOffHost('p2');
+      expect(room.hostId).toBe('p2');
+      expect(room.reclaimHost('p3')).toBe(false);
+      expect(room.reclaimHost('host1')).toBe(true);
+      expect(room.hostId).toBe('host1');
+      expect(room.reclaimHost('host1')).toBe(false);
+    });
+
+    it('no hand back after the interim host transferred host explicitly', () => {
+      room.handOffHost('p2');
+      room.transferHostTo('p3');
+      expect(room.reclaimHost('host1')).toBe(false);
+      expect(room.hostId).toBe('p3');
+    });
+
+    it('no hand back after host is transferred away and back to the interim host', () => {
+      room.handOffHost('p2');
+      room.transferHostTo('p3');
+      room.transferHostTo('p2');
+      expect(room.reclaimHost('host1')).toBe(false);
+      expect(room.hostId).toBe('p2');
+    });
+
+    it('the hand back survives a restart', () => {
+      room.getPlayer('host1')!.connected = false;
+      room.handOffHost('p2');
+      const restored = TestRoom.fromJSON(JSON.parse(JSON.stringify(room.toJSON())));
+      expect(restored.reclaimHost('host1')).toBe(true);
+      expect(restored.hostId).toBe('host1');
+    });
+
+    it('no hand back to a host who left', () => {
+      room.gameActive = true;
+      room.handOffHost('p2');
+      room.removePlayer('host1');
+      expect(room.reclaimHost('host1')).toBe(false);
+    });
+  });
 });

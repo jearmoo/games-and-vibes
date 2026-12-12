@@ -1,5 +1,7 @@
 import { useGameStore, useTeamName } from '../store';
 import type { CaveRoundArchiveEntry, CaveTurnData, WordCard } from '@games/odes-for-cave-men-shared';
+import { motion } from 'motion/react';
+import { slideUpMotion } from '@games/client-core';
 
 export default function HistoryPanel({ onClose }: { onClose: () => void }) {
   const roundHistory = useGameStore((s) => s.roundHistory);
@@ -13,8 +15,9 @@ export default function HistoryPanel({ onClose }: { onClose: () => void }) {
       onClick={onClose}
     >
       <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" />
-      <div
-        className="relative glass-card rounded-2xl border border-white/10 w-full max-w-md max-h-[85vh] overflow-hidden flex flex-col animate-slide-up"
+      <motion.div
+        {...slideUpMotion}
+        className="relative glass-card rounded-2xl border border-white/10 w-full max-w-md max-h-[85vh] overflow-hidden flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between px-5 py-3 border-b border-white/5 shrink-0">
@@ -40,7 +43,7 @@ export default function HistoryPanel({ onClose }: { onClose: () => void }) {
             [...roundHistory].reverse().map((entry) => <RoundCard key={entry.round} entry={entry} />)
           )}
         </div>
-      </div>
+      </motion.div>
     </div>
   );
 }

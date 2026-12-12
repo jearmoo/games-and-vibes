@@ -1,6 +1,5 @@
 export type { WordProvider } from './types.js';
 export { charadesProvider } from './charades.js';
-export { randomWordApiProvider } from './randomWordApi.js';
 export { FALLBACK_WORDS } from './fallbackWords.js';
 
 import type { WordProvider } from './types.js';

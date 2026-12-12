@@ -1,20 +1,21 @@
 import { useGameStore } from '../store';
 import Timer from './Timer';
+import { motion } from 'motion/react';
+import { fadeInMotion } from '@games/client-core';
 
 export default function GuesserScreen() {
   const timerEnd = useGameStore((s) => s.timerEnd);
   const settings = useGameStore((s) => s.settings);
   const wordsResolved = useGameStore((s) => s.wordsResolved);
-  const scores = useGameStore((s) => s.scores);
   const players = useGameStore((s) => s.players);
   const cluerId = useGameStore((s) => s.cluerId);
 
   const cluer = players.find((p) => p.id === cluerId);
-  const cluerName = cluer?.name ?? 'Cluer';
+  const cluerName = useGameStore((s) => s.cluerName) ?? 'Cluer';
   const cluerDisconnected = cluer ? !cluer.connected : false;
 
   return (
-    <div className="h-full flex flex-col items-center justify-center p-6 gap-6 animate-fade-in">
+    <motion.div {...fadeInMotion} className="h-full flex flex-col items-center justify-center p-6 gap-6">
       {/* Timer */}
       <div className="w-full max-w-xs">{timerEnd && <Timer endTime={timerEnd} duration={settings.timerSeconds} />}</div>
 
@@ -36,18 +37,6 @@ export default function GuesserScreen() {
         <div className="font-display text-2xl text-emerald-400">{wordsResolved}</div>
       </div>
 
-      {/* Score */}
-      <div className="flex gap-6 text-center">
-        <div>
-          <div className="text-[10px] uppercase tracking-wider text-amber-400/60">Team A</div>
-          <div className="font-display text-xl text-amber-400">{scores.A}</div>
-        </div>
-        <div>
-          <div className="text-[10px] uppercase tracking-wider text-emerald-400/60">Team B</div>
-          <div className="font-display text-xl text-emerald-400">{scores.B}</div>
-        </div>
-      </div>
-
       {/* Waiting animation */}
       <div className="flex gap-1.5">
         {[0, 1, 2].map((i) => (
@@ -58,6 +47,6 @@ export default function GuesserScreen() {
           />
         ))}
       </div>
-    </div>
+    </motion.div>
   );
 }

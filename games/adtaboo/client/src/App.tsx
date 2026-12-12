@@ -1,6 +1,6 @@
 import { Component, type ReactNode, useCallback } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
-import { ReconnectBanner, ErrorToast, KickedScreen } from '@games/client-core';
+import { AnimatePresence, motion } from 'motion/react';
+import { ReconnectBanner, ErrorToast, KickedScreen, useWakeLock } from '@games/client-core';
 import { useGameStore, useMyRole } from './store';
 import HomeScreen from './components/HomeScreen';
 import LobbyScreen from './components/LobbyScreen';
@@ -22,6 +22,7 @@ export default function App() {
   const roomCode = useGameStore((s) => s.roomCode);
   const kickReason = useGameStore((s) => s.kickReason);
   const dismissError = useCallback(() => useGameStore.setState({ error: null }), []);
+  useWakeLock(phase !== null && phase !== 'LOBBY' && phase !== 'GAME_OVER');
 
   if (kickReason) {
     return <KickedScreen reason={kickReason} onReturn={() => useGameStore.setState({ kickReason: null })} />;
@@ -41,7 +42,6 @@ export default function App() {
         <HomeScreen />
         <FloatingHelpButton />
         <ReconnectBanner visible={!connected} />
-        <ErrorToast message={error} onDismiss={dismissError} />
       </>
     );
 

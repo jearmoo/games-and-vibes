@@ -187,6 +187,64 @@ describe('adtaboo lobby handlers', () => {
     });
   });
 
+  describe('mid game guards', () => {
+    function startGame(room: AdtabooRoom) {
+      room.getPlayer('host1')!.team = 'A';
+      room.getPlayer('p2')!.team = 'A';
+      room.getPlayer('p3')!.team = 'B';
+      room.getPlayer('p4')!.team = 'B';
+      room.setTabooMaster('A', 'host1');
+      room.setTabooMaster('B', 'p3');
+      room.startGame();
+    }
+
+    it('settings:update is ignored during a game', () => {
+      const room = setupRoom(rooms, ctx);
+      startGame(room);
+
+      socket.trigger('settings:update', { maxTabooWords: 5, rounds: 1 });
+
+      expect(room.settings.maxTabooWords).toBe(20);
+      expect(room.settings.rounds).toBeNull();
+    });
+
+    it('settings:update ignores values that are not whole numbers', () => {
+      const room = setupRoom(rooms, ctx);
+
+      socket.trigger('settings:update', { timerSeconds: 'soon', wordsPerTurn: 2.5, maxTabooWords: NaN });
+
+      expect(room.settings).toMatchObject({ timerSeconds: 60, wordsPerTurn: 5, maxTabooWords: 20 });
+    });
+
+    it('settings:update still accepts unlimited rounds and whole numbers in the lobby', () => {
+      const room = setupRoom(rooms, ctx);
+
+      socket.trigger('settings:update', { rounds: 3, timerSeconds: 45 });
+      expect(room.settings).toMatchObject({ rounds: 3, timerSeconds: 45 });
+      socket.trigger('settings:update', { rounds: null });
+      expect(room.settings.rounds).toBeNull();
+    });
+
+    it('team:assign cannot move a player who already has a team mid game', () => {
+      const room = setupRoom(rooms, ctx);
+      startGame(room);
+
+      socket.trigger('team:assign', { team: 'B', targetPlayerId: 'p2' });
+
+      expect(room.getPlayer('p2')!.team).toBe('A');
+    });
+
+    it('team:assign still places a mid game joiner who has no team', () => {
+      const room = setupRoom(rooms, ctx);
+      startGame(room);
+      room.addPlayer('p5', 'Player5', 'sock5');
+
+      socket.trigger('team:assign', { team: 'B', targetPlayerId: 'p5' });
+
+      expect(room.getPlayer('p5')!.team).toBe('B');
+    });
+  });
+
   describe('taboo-master:set', () => {
     function seedTeams(room: AdtabooRoom) {
       room.getPlayer('host1')!.team = 'A';

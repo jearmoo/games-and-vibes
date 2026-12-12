@@ -123,6 +123,18 @@ describe('RoomManager', () => {
       expect(restored[0].code).toBe('AAAA');
     });
 
+    it('restore skips a bad saved room and loads the rest', () => {
+      store.restoreData = [
+        null as unknown as object,
+        { code: 'BADX', players: [null] },
+        new TestRoom('GOOD', 'h1').toJSON(),
+      ];
+      const restored: string[] = [];
+      mgr.restore((room) => restored.push(room.code));
+      expect(restored).toEqual(['GOOD']);
+      expect(mgr.getRoomCount()).toBe(1);
+    });
+
     it('restore is no-op when store returns null', () => {
       store.restoreData = null;
       mgr.restore();

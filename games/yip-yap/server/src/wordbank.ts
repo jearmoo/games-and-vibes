@@ -8,8 +8,6 @@ const WORDS_PATH = join(__dirname, '..', 'data', 'words.json');
 
 const ALL_WORDS: string[] = JSON.parse(readFileSync(WORDS_PATH, 'utf-8'));
 
-export const TOTAL_WORD_COUNT = ALL_WORDS.length;
-
 export function pickWords({ count }: { count: number }): string[] {
   const pool = [...ALL_WORDS];
   for (let i = pool.length - 1; i > 0; i--) {

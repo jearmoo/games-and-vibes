@@ -22,24 +22,24 @@ See Running Tests, then diagnose from the error output.
 
 ## When to Use Which Test Type
 
-| What you're testing | Test type | Why |
-|---|---|---|
-| Room class state transitions | Unit | Fast, deterministic, no I/O |
-| Handler socket event/emission logic | Unit | MockSocketContext isolates socket layer |
-| Serialization round-trip (`fromJSON(toJSON())`) | Unit | Pure data transform |
-| Client utility functions (scoring, word service) | Unit | Pure functions, no mocks needed |
-| Persistence (JsonFileStore) | Unit (integration) | Uses real fs in tmpdir |
-| Full game flow (lobby to game-over) | E2E | Tests real client-server interaction |
-| Disconnect/reconnect scenarios | E2E | Requires real WebSocket lifecycle |
-| UI state correctness across phases | E2E | Validates real rendering |
+| What you're testing                              | Test type          | Why                                     |
+| ------------------------------------------------ | ------------------ | --------------------------------------- |
+| Room class state transitions                     | Unit               | Fast, deterministic, no I/O             |
+| Handler socket event/emission logic              | Unit               | MockSocketContext isolates socket layer |
+| Serialization round-trip (`fromJSON(toJSON())`)  | Unit               | Pure data transform                     |
+| Client utility functions (scoring, word service) | Unit               | Pure functions, no mocks needed         |
+| Persistence (JsonFileStore)                      | Unit (integration) | Uses real fs in tmpdir                  |
+| Full game flow (lobby to game-over)              | E2E                | Tests real client-server interaction    |
+| Disconnect/reconnect scenarios                   | E2E                | Requires real WebSocket lifecycle       |
+| UI state correctness across phases               | E2E                | Validates real rendering                |
 
 Rule of thumb: if it can be tested with a function call and an assertion, use a unit test. If it requires multiple browser sessions interacting, use e2e.
 
 ## Running Tests
 
 ```bash
-# All unit tests (excludes e2e packages)
-pnpm -r --filter='!*-e2e' test
+# All unit tests (e2e packages name their script test:e2e, so this skips them)
+pnpm -r test
 
 # Single package
 cd games/adtaboo/server && npx vitest run
@@ -50,8 +50,8 @@ cd games/adtaboo/server && npx vitest run src/AdtabooRoom.test.ts
 # Watch mode (re-runs on save)
 cd games/adtaboo/server && npx vitest
 
-# E2E tests (build first, then run)
-pnpm -r build && cd games/adtaboo/e2e && npx playwright test
+# E2E tests (build first, then run; needs the Playwright browser)
+pnpm -r build && pnpm run test:e2e
 
 # Single e2e spec
 cd games/adtaboo/e2e && npx playwright test tests/happy-path.spec.ts
@@ -63,7 +63,7 @@ cd games/adtaboo/e2e && npx playwright test --ui
 cd games/adtaboo/e2e && npx playwright test --headed
 ```
 
-No shared vitest config — each package uses `vitest run` defaults with auto-discovery of `*.test.ts` files colocated with source.
+No shared vitest config. The adtaboo, yip-yap, interference and odes servers have their own `vitest.config.ts`; the other packages use `vitest run` defaults. Tests are `*.test.ts` files colocated with source.
 
 ## Unit Testing by Layer
 
@@ -88,13 +88,23 @@ function createTestRoom() {
 
 describe('GameRoom', () => {
   let room: GameRoom;
-  beforeEach(() => { room = createTestRoom(); });
+  beforeEach(() => {
+    room = createTestRoom();
+  });
 
   // Group by behavior area
-  describe('player management', () => { /* ... */ });
-  describe('game flow', () => { /* ... */ });
-  describe('scoring', () => { /* ... */ });
-  describe('serialization', () => { /* ... */ });
+  describe('player management', () => {
+    /* ... */
+  });
+  describe('game flow', () => {
+    /* ... */
+  });
+  describe('scoring', () => {
+    /* ... */
+  });
+  describe('serialization', () => {
+    /* ... */
+  });
 });
 ```
 
@@ -180,7 +190,7 @@ import { afterEach, describe, it, expect } from 'vitest';
 import os from 'os';
 import path from 'path';
 import fs from 'fs';
-import { JsonFileStore } from './JsonFileStore.js';
+import { JsonFileStore } from './store.js';
 
 function tmpPath(): string {
   return path.join(os.tmpdir(), `test-store-${Date.now()}-${Math.random().toString(36).slice(2)}.json`);
@@ -190,8 +200,12 @@ describe('JsonFileStore', () => {
   const paths: string[] = [];
   afterEach(() => {
     for (const p of paths) {
-      try { fs.unlinkSync(p); } catch {}
-      try { fs.unlinkSync(p + '.tmp'); } catch {}
+      try {
+        fs.unlinkSync(p);
+      } catch {}
+      try {
+        fs.unlinkSync(p + '.tmp');
+      } catch {}
     }
   });
 
@@ -240,7 +254,7 @@ Directory structure:
 
 ```
 games/<name>/e2e/
-  package.json              # @games/e2e-core, @playwright/test
+  package.json              # @games/e2e-core, @playwright/test; script test:e2e (not test)
   tsconfig.json
   playwright.config.ts      # defineConfig with tests/, globalSetup
   global-setup.ts           # createGameSetup({ serverDir, clientDir, serverPortEnvVar })
@@ -278,10 +292,10 @@ import { defineConfig } from '@playwright/test';
 
 export default defineConfig({
   testDir: './tests',
-  fullyParallel: false,                         // multiplayer tests are sequential
+  fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
-  workers: process.env.CI ? 1 : 2,
+  workers: 2,
   reporter: process.env.CI ? [['html', { open: 'never' }], ['list']] : [['list']],
   globalSetup: './global-setup.ts',
   use: {
@@ -330,7 +344,7 @@ test.describe('Feature Name', () => {
 
 ```typescript
 await player.page.close();
-await alice.page.waitForTimeout(3000);  // wait for server to detect disconnect
+await alice.page.waitForTimeout(3000); // wait for server to detect disconnect
 player.page = await player.context.newPage();
 await player.page.goto('/');
 // Player should auto-reconnect via saved session
@@ -339,6 +353,7 @@ await player.page.goto('/');
 ### E2E Helper Guidelines
 
 Each helper file covers one phase/area. Helpers should:
+
 - Accept a `Page` as first argument
 - Use `expect(...).toBeVisible({ timeout })` for waits instead of arbitrary sleeps
 - Use short `waitForTimeout(300)` only after click actions that trigger async server round-trips
@@ -350,6 +365,7 @@ Reference: `games/adtaboo/e2e/helpers/lobby.ts`
 ## Common Patterns and Anti-Patterns
 
 **Do:**
+
 - Test every phase transition in the room class
 - Test serialization round-trip for every game
 - Test handler error cases (wrong phase, wrong role, missing room)
@@ -359,6 +375,7 @@ Reference: `games/adtaboo/e2e/helpers/lobby.ts`
 - Group tests by behavior area with nested `describe` blocks
 
 **Don't:**
+
 - Don't test React components directly (no component test infra — use e2e for UI verification)
 - Don't test Socket.IO transport mechanics (tested by the library itself)
 - Don't use `vi.useFakeTimers()` for game timers — test the state machine (`endCluing()` behavior) rather than timer scheduling
@@ -370,6 +387,7 @@ Reference: `games/adtaboo/e2e/helpers/lobby.ts`
 ## Testing Checklist for New Games
 
 **Unit tests (server):**
+
 - [ ] Room class: state transitions for each phase
 - [ ] Room class: player disconnect during each active phase
 - [ ] Room class: `canStart()` validation (success + each failure case)
@@ -383,10 +401,12 @@ Reference: `games/adtaboo/e2e/helpers/lobby.ts`
 - [ ] Handlers: phase guard rejects events in wrong phase
 
 **Unit tests (client):**
+
 - [ ] Any pure utility functions (scoring math, word services, etc.)
 - [ ] Session storage logic (if custom beyond client-core)
 
 **E2E tests:**
+
 - [ ] Happy path: full game from lobby to game-over
 - [ ] Reconnect: player disconnects and reconnects during active phase
 - [ ] Host disconnect: host leaves, new host assigned
@@ -394,6 +414,7 @@ Reference: `games/adtaboo/e2e/helpers/lobby.ts`
 - [ ] Timer expiry: turn ends when timer runs out (if applicable)
 
 **Before committing:**
+
 - [ ] `pnpm run typecheck`
 - [ ] `pnpm run lint`
 - [ ] `pnpm -r --filter='!*-e2e' test`

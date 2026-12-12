@@ -1,5 +1,7 @@
 import { useGameStore, useLiveScore, useTeamName, useClueGiverInfo } from '../store';
-import Timer from './Timer';
+import { Timer, fadeInMotion } from '@games/client-core';
+import HostBeginTurnButton from './HostBeginTurnButton';
+import { motion } from 'motion/react';
 
 export default function GuesserScreen() {
   const cards = useGameStore((s) => s.cards);
@@ -14,17 +16,18 @@ export default function GuesserScreen() {
 
   if (!timerEnd) {
     return (
-      <div className="h-full flex flex-col items-center justify-center p-6 gap-6 animate-fade-in">
+      <motion.div {...fadeInMotion} className="min-h-full flex flex-col items-center justify-center p-6 gap-6">
         <div className="glass-card rounded-2xl p-6 border border-white/5 max-w-xs text-center">
           <div className="font-display text-xl text-white tracking-wider mb-2">{cluingTeamName}'s Turn</div>
           <div className="text-gray-400 text-sm">Waiting for {cgName ?? 'clue-giver'} to begin...</div>
         </div>
-      </div>
+        <HostBeginTurnButton />
+      </motion.div>
     );
   }
 
   return (
-    <div className="h-full flex flex-col items-center justify-center p-6 gap-6 animate-fade-in">
+    <motion.div {...fadeInMotion} className="min-h-full flex flex-col items-center justify-center p-6 gap-6">
       <div className="flex items-start justify-between">
         <div className="flex-1">{timerEnd && <Timer endTime={timerEnd} duration={settings.timerSeconds} />}</div>
         <div className="text-right ml-4">
@@ -84,6 +87,6 @@ export default function GuesserScreen() {
           ))}
         </div>
       )}
-    </div>
+    </motion.div>
   );
 }

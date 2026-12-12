@@ -12,6 +12,17 @@ function mockFetchResponse(words: string[]) {
   });
 }
 
+/** A fetch response the test resolves by hand, to hold a fetch in flight */
+function mockPendingFetchResponse() {
+  let resolve: (words: string[]) => void = () => {};
+  mockFetch.mockReturnValueOnce(
+    new Promise((r) => {
+      resolve = (words) => r({ ok: true, json: async () => words });
+    }),
+  );
+  return (words: string[]) => resolve(words);
+}
+
 describe('WordBuffer', () => {
   let buffer: WordBuffer;
 
@@ -20,47 +31,71 @@ describe('WordBuffer', () => {
     mockFetch.mockReset();
   });
 
-  it('prefetches a word', async () => {
-    mockFetchResponse(['elephant', 'giraffe', 'penguin']);
+  it('serves every word of a fetched batch before fetching again', async () => {
+    mockFetchResponse(['elephant', 'giraffe', 'penguin', 'dolphin', 'kangaroo']);
     await buffer.prefetch();
-    expect(buffer.hasNext()).toBe(true);
+    expect(await buffer.consume()).toBe('elephant');
+    expect(await buffer.consume()).toBe('giraffe');
+    expect(await buffer.consume()).toBe('penguin');
+    expect(mockFetch).toHaveBeenCalledTimes(1);
   });
 
-  it('consume returns the prefetched word', async () => {
+  it('starts the next fetch while the last word is still queued', async () => {
     mockFetchResponse(['elephant', 'giraffe']);
     await buffer.prefetch();
-    // Mock for the background prefetch triggered by consume
     mockFetchResponse(['dolphin', 'kangaroo']);
-    const word = await buffer.consume();
-    expect(word).toBe('elephant');
+    expect(await buffer.consume()).toBe('elephant');
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+    expect(await buffer.consume()).toBe('giraffe');
+    expect(await buffer.consume()).toBe('dolphin');
   });
 
-  it('tracks used words to prevent duplicates', async () => {
+  it('skips words that were already served or repeat within a batch', async () => {
     mockFetchResponse(['elephant']);
-    await buffer.prefetch();
-    mockFetchResponse(['giraffe']);
-    await buffer.consume();
-    expect(buffer.usedWords.has('elephant')).toBe(true);
+    mockFetchResponse(['Elephant', 'penguin', 'penguin']);
+    mockFetchResponse(['dolphin']);
+    expect(await buffer.consume()).toBe('elephant');
+    expect(await buffer.consume()).toBe('penguin');
+    expect(await buffer.consume()).toBe('dolphin');
   });
 
-  it('filters out already-used words', async () => {
-    // First fetch returns elephant
-    mockFetchResponse(['elephant']);
-    await buffer.prefetch();
-    mockFetchResponse(['giraffe']);
-    const word1 = await buffer.consume();
-    expect(word1).toBe('elephant');
-
-    // Wait for background prefetch
-    await new Promise((r) => setTimeout(r, 50));
-    expect(buffer.usedWords.has('giraffe')).toBe(true);
+  it('waits for the in flight fetch instead of returning nothing', async () => {
+    const resolveFetch = mockPendingFetchResponse();
+    void buffer.prefetch();
+    const first = buffer.consume();
+    const second = buffer.consume();
+    resolveFetch(['elephant', 'giraffe', 'penguin']);
+    expect(await first).toBe('elephant');
+    expect(await second).toBe('giraffe');
   });
 
-  it('reset clears state', async () => {
+  it('returns null without throwing when the fetch fails, then retries on the next consume', async () => {
+    mockFetch.mockRejectedValueOnce(new Error('offline'));
+    await expect(buffer.prefetch()).resolves.toBeUndefined();
     mockFetchResponse(['elephant']);
-    await buffer.prefetch();
+    expect(await buffer.consume()).toBe('elephant');
+  });
+
+  it('returns null when every retry fails', async () => {
+    mockFetch.mockRejectedValue(new Error('offline'));
+    expect(await buffer.consume()).toBeNull();
+  });
+
+  it('ignores a fetch that finishes after reset', async () => {
+    const resolveStale = mockPendingFetchResponse();
+    void buffer.prefetch();
     buffer.reset();
-    expect(buffer.hasNext()).toBe(false);
+    mockFetchResponse(['dolphin']);
+    const fresh = buffer.consume();
+    resolveStale(['elephant']);
+    expect(await fresh).toBe('dolphin');
+    expect(buffer.usedWords.has('elephant')).toBe(false);
+  });
+
+  it('reset clears used words', async () => {
+    mockFetchResponse(['elephant']);
+    await buffer.consume();
+    buffer.reset();
     expect(buffer.usedWords.size).toBe(0);
   });
 
@@ -69,7 +104,6 @@ describe('WordBuffer', () => {
     const p1 = buffer.prefetch();
     const p2 = buffer.prefetch();
     await Promise.all([p1, p2]);
-    // Only one fetch call should have been made
     expect(mockFetch).toHaveBeenCalledTimes(1);
   });
 });

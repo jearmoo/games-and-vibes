@@ -224,6 +224,45 @@ describe('CaveRoom', () => {
     });
   });
 
+  describe('gameStateFor', () => {
+    beforeEach(() => {
+      room.startGame();
+      room.game!.cluerId = 'host1';
+    });
+
+    it('never includes the turn word list', () => {
+      room.startTurn();
+      for (const id of ['host1', 'p2', 'p3']) {
+        expect(room.gameStateFor(id)).not.toHaveProperty('words');
+      }
+    });
+
+    it('sends the current word to the cluer and opponents only during play', () => {
+      room.startTurn();
+      const word = room.getCurrentWord()!;
+      const expected = { word1: word.word1, word3: word.word3 };
+      expect(room.gameStateFor('host1')!.currentWord).toEqual(expected);
+      expect(room.gameStateFor('p3')!.currentWord).toEqual(expected);
+      expect(room.gameStateFor('p2')!.currentWord).toBeNull();
+    });
+
+    it('sends nothing secret to a teamless player', () => {
+      room.addPlayer('p5', 'Player5', 'sock5');
+      room.startTurn();
+      expect(room.gameStateFor('p5')!.currentWord).toBeNull();
+    });
+
+    it('sends only resolved cards in review', () => {
+      room.startTurn();
+      room.resolveCurrentWord({ result: 'correct', points: 1 });
+      room.endTurn(); // also marks the in progress word as timeout
+      const state = room.gameStateFor('p2')!;
+      expect(state.reviewCards).toHaveLength(2);
+      expect(state.reviewCards.every((c) => c.result !== null)).toBe(true);
+      expect(state.currentWord).toBeNull();
+    });
+  });
+
   describe('round history', () => {
     it('archives Team A data after their review', () => {
       room.startGame();
@@ -294,5 +333,21 @@ describe('CaveRoom', () => {
       expect(room.getPlayer('p4')).toBeUndefined();
       expect(room.players.size).toBe(3);
     });
+  });
+});
+
+describe('CaveRoom persistence of kicks and the host hand back', () => {
+  it('a restart keeps the hand back for the original host', () => {
+    const room = new CaveRoom('SEAT', 'h');
+    room.addPlayer('h', 'Host', 'sh');
+    room.addPlayer('b', 'Bob', 'sb');
+    room.getPlayer('h')!.connected = false;
+    room.handOffHost('b');
+
+    const json = JSON.parse(JSON.stringify(room.toJSON()));
+    expect(json).toMatchObject({ kickedIds: [], hostHandback: { originalHostId: 'h', interimHostId: 'b' } });
+    const restored = CaveRoom.fromJSON(json);
+    expect(restored.reclaimHost('h')).toBe(true);
+    expect(restored.hostId).toBe('h');
   });
 });

@@ -120,7 +120,8 @@ test.describe('Happy Path - Full Game', () => {
     }
 
     await expect(alice.page.getByTestId('scoring-next-round-button')).toBeVisible();
-    await expect(bob.page.getByText('Waiting for host to continue...')).toBeVisible();
+    // Anyone can start the next round; End Game stays with the host
+    await expect(bob.page.getByTestId('scoring-next-round-button')).toBeVisible();
 
     // --- 1.12 Round 2 ---
     await nextRound(alice.page);

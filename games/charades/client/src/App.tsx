@@ -1,5 +1,6 @@
 import { Component, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
+import { useWakeLock } from '@games/client-core';
 import { useCharadesStore } from './store';
 import ModeSelectScreen from './components/ModeSelectScreen';
 import CasualScreen from './components/CasualScreen';
@@ -17,6 +18,7 @@ function getScreenKey(mode: string | null, phase: string | null): string {
 export default function App() {
   const mode = useCharadesStore((s) => s.mode);
   const phase = useCharadesStore((s) => s.phase);
+  useWakeLock(mode === 'competitive' && phase === 'playing');
 
   const screenKey = getScreenKey(mode, phase);
 

@@ -1,4 +1,6 @@
 import { useCompStore, useLeaderboard } from '../../compStore';
+import { motion } from 'motion/react';
+import { fadeInMotion } from '@games/client-core';
 
 export default function CompRoundResult() {
   const roundHistory = useCompStore((s) => s.roundHistory);
@@ -9,7 +11,7 @@ export default function CompRoundResult() {
   const lastRound = roundHistory[roundHistory.length - 1];
 
   return (
-    <div className="h-full flex flex-col items-center justify-center p-6 pt-12 gap-6 animate-fade-in">
+    <motion.div {...fadeInMotion} className="min-h-full flex flex-col items-center justify-center p-6 pt-12 gap-6">
       {/* Last round result */}
       {lastRound && (
         <div className="glass-card rounded-2xl p-6 border border-white/5 w-full max-w-xs text-center">
@@ -65,6 +67,6 @@ export default function CompRoundResult() {
           End Game
         </button>
       </div>
-    </div>
+    </motion.div>
   );
 }

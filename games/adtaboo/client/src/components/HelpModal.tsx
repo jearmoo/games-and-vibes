@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
+import { motion } from 'motion/react';
+import { fadeInMotion } from '@games/client-core';
 
 export function HelpButton({ className }: { className?: string }) {
   const [open, setOpen] = useState(false);
@@ -31,8 +33,9 @@ export default function HelpModal({ onClose }: { onClose: () => void }) {
       onClick={onClose}
     >
       <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" />
-      <div
-        className="relative glass-card rounded-2xl border border-white/10 max-w-sm w-full max-h-[80vh] overflow-auto p-5 animate-fade-in"
+      <motion.div
+        {...fadeInMotion}
+        className="relative glass-card rounded-2xl border border-white/10 max-w-sm w-full max-h-[80vh] overflow-auto p-5"
         onClick={(e) => e.stopPropagation()}
       >
         <button
@@ -105,7 +108,7 @@ export default function HelpModal({ onClose }: { onClose: () => void }) {
             </div>
           </div>
         </div>
-      </div>
+      </motion.div>
     </div>,
     document.body,
   );

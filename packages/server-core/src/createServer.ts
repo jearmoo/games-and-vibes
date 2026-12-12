@@ -9,6 +9,7 @@ import { MetricsCollector } from './metrics.js';
 import { registerConnectionHandlers, ConnectionCallbacks } from './connectionHandlers.js';
 import { registerLobbyHandlers, LobbyCallbacks } from './lobbyHandlers.js';
 import { logger } from './logger.js';
+import { guardSocketHandlers } from './socketErrorGuard.js';
 
 export interface GameServerOptions<T extends BaseRoom> {
   port?: number;
@@ -28,9 +29,6 @@ export interface GameServerOptions<T extends BaseRoom> {
   /** Called after rooms are restored from disk. io is provided for timer restoration. */
   onRoomRestored?: (room: T, io: Server) => void;
 
-  /** Absolute path to static client files for production serving. */
-  clientPath?: string;
-
   /** Register custom Express routes before the catch-all static handler. */
   customRoutes?: (app: express.Express) => void;
 }
@@ -45,7 +43,6 @@ export function createGameServer<T extends BaseRoom>(opts: GameServerOptions<T>)
     connectionCallbacks,
     lobbyCallbacks,
     onRoomRestored,
-    clientPath: clientPathOpt,
     customRoutes,
   } = opts;
 
@@ -53,11 +50,8 @@ export function createGameServer<T extends BaseRoom>(opts: GameServerOptions<T>)
   const app = express();
   const httpServer = createHttpServer(app);
 
+  // No CORS: browsers reach Socket.IO same origin (the vite dev proxy, or the server itself in production).
   const io = new Server(httpServer, {
-    cors: {
-      origin: process.env.NODE_ENV === 'production' ? false : ['http://localhost:5173'],
-      methods: ['GET', 'POST'],
-    },
     transports: ['websocket', 'polling'],
   });
 
@@ -75,7 +69,7 @@ export function createGameServer<T extends BaseRoom>(opts: GameServerOptions<T>)
   // Metrics endpoint
   app.get('/api/metrics', (req, res) => {
     const auth = req.headers.authorization;
-    if (auth !== `Bearer ${metricsToken}`) {
+    if (!metricsToken || auth !== `Bearer ${metricsToken}`) {
       res.status(401).json({ error: 'Unauthorized' });
       return;
     }
@@ -95,7 +89,7 @@ export function createGameServer<T extends BaseRoom>(opts: GameServerOptions<T>)
 
   // Static files in production
   if (process.env.NODE_ENV === 'production') {
-    const staticPath = clientPathOpt ?? path.join(process.cwd(), 'public');
+    const staticPath = path.join(process.cwd(), 'public');
     app.use(express.static(staticPath));
     app.get('*', (_req, res) => {
       res.sendFile(path.join(staticPath, 'index.html'));
@@ -106,6 +100,15 @@ export function createGameServer<T extends BaseRoom>(opts: GameServerOptions<T>)
   io.on('connection', (socket) => {
     let playerId: string | null = null;
     logger.debug('conn', 'Socket connected', { socketId: socket.id });
+
+    guardSocketHandlers({
+      socket,
+      onError: ({ event, error }) => {
+        logger.error('socket', 'Socket handler threw', { event, socketId: socket.id, playerId, error: String(error) });
+        metrics.handlerFailed();
+        socket.emit('room:error', { message: 'Something went wrong. Please try again.' });
+      },
+    });
 
     const ctx: SocketContext<T> = {
       io,
@@ -120,7 +123,7 @@ export function createGameServer<T extends BaseRoom>(opts: GameServerOptions<T>)
 
     registerLobbyHandlers(ctx, lobbyCallbacks);
     registerGameHandlers(ctx);
-    registerConnectionHandlers(ctx, connectionCallbacks);
+    registerConnectionHandlers(ctx, { ...connectionCallbacks, onPlayerKicked: lobbyCallbacks.onPlayerKicked });
   });
 
   // Restore rooms

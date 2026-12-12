@@ -7,6 +7,9 @@ export default function HomeScreen() {
   const joinRoom = useGameStore((s) => s.joinRoom);
   const storedName = useGameStore((s) => s.playerName);
   const connected = useGameStore((s) => s.connected);
+  // Join errors (name taken, removed by the host, room not found) stay on screen until the player edits the form.
+  const error = useGameStore((s) => s.error);
+  const clearError = () => useGameStore.setState({ error: null });
 
   const urlCode = getRoomCodeFromUrl();
   const [name, setName] = useState(storedName);
@@ -38,7 +41,10 @@ export default function HomeScreen() {
             value={name}
             maxLength={20}
             placeholder="e.g. Alex"
-            onChange={(e) => setName(e.target.value)}
+            onChange={(e) => {
+              setName(e.target.value);
+              clearError();
+            }}
           />
         </div>
 
@@ -50,9 +56,21 @@ export default function HomeScreen() {
               value={code}
               maxLength={4}
               placeholder="ABCD"
-              onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
+              onChange={(e) => {
+                setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''));
+                clearError();
+              }}
             />
           </div>
+        )}
+
+        {error && (
+          <p
+            role="alert"
+            className="rounded-xl bg-boom-red/15 border border-boom-red/40 px-4 py-3 text-sm text-red-200"
+          >
+            {error}
+          </p>
         )}
 
         {mode === 'home' ? (

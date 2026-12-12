@@ -1,0 +1,44 @@
+@import '@games/client-core/styles.css';
+
+/* Landscape phones are too short to pin the actions under a scrolling list, so the whole screen scrolls instead. */
+@media (max-height: 500px) {
+  .pinned-screen {
+    height: auto;
+    min-height: 100%;
+  }
+  .pinned-list {
+    flex: none;
+    overflow: visible;
+  }
+}
+
+/*
+ * The guesser screen stays pinned at every height: when the keyboard shrinks the viewport, the timer and clues stay
+ * above the input and only the clue list scrolls. Short screens get tighter spacing.
+ */
+@media (max-height: 500px) {
+  .guess-screen {
+    padding-top: 0.5rem;
+    padding-bottom: 0.5rem;
+    gap: 0.5rem;
+  }
+}
+
+/* Keyboard open on a small phone: a compact timer, no heading (the guesser knows), tighter rows, so a clue still shows. */
+@media (max-height: 420px) {
+  .guess-screen .round-banner-heading {
+    display: none;
+  }
+  .guess-screen .text-5xl {
+    font-size: 1.875rem;
+    line-height: 2.25rem;
+  }
+  .guess-screen .game-input {
+    padding-top: 0.625rem;
+    padding-bottom: 0.625rem;
+  }
+  .guess-screen .clue-row-large {
+    padding-top: 0.5rem;
+    padding-bottom: 0.5rem;
+  }
+}

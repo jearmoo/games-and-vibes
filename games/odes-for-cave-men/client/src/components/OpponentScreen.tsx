@@ -1,23 +1,49 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { BONK_COOLDOWN_MS } from '@games/odes-for-cave-men-shared';
 import { useGameStore } from '../store';
 import { socket } from '../socket';
 import Timer from './Timer';
+import { motion } from 'motion/react';
+import { fadeInMotion } from '@games/client-core';
+
+/** BONK once, then wait BONK_COOLDOWN_MS (the server drops taps inside it). Returns seconds left, 0 when ready. */
+function useBonkCooldown() {
+  const [readyAt, setReadyAt] = useState(0);
+  const [now, setNow] = useState(() => Date.now());
+  const coolingDown = now < readyAt;
+
+  useEffect(() => {
+    if (!coolingDown) return;
+    const tick = setInterval(() => setNow(Date.now()), 100);
+    return () => clearInterval(tick);
+  }, [coolingDown]);
+
+  const bonk = () => {
+    if (coolingDown) return;
+    socket.emit('bonk:alert');
+    const at = Date.now();
+    setNow(at);
+    setReadyAt(at + BONK_COOLDOWN_MS);
+  };
+
+  return { bonk, secondsLeft: coolingDown ? Math.ceil((readyAt - now) / 1000) : 0 };
+}
 
 export default function OpponentScreen() {
   const currentWord = useGameStore((s) => s.currentWord);
   const timerEnd = useGameStore((s) => s.timerEnd);
   const settings = useGameStore((s) => s.settings);
   const wordsResolved = useGameStore((s) => s.wordsResolved);
-  const scores = useGameStore((s) => s.scores);
   const players = useGameStore((s) => s.players);
   const cluerId = useGameStore((s) => s.cluerId);
   const cluer = players.find((p) => p.id === cluerId);
   const cluerDisconnected = cluer ? !cluer.connected : false;
 
   const [wordsHidden, setWordsHidden] = useState(false);
+  const { bonk, secondsLeft } = useBonkCooldown();
 
   return (
-    <div className="h-full flex flex-col p-4 gap-3 animate-fade-in">
+    <motion.div {...fadeInMotion} className="min-h-full flex flex-col p-4 gap-3">
       {/* Timer + stats */}
       <div className="flex items-start justify-between">
         <div className="flex-1">{timerEnd && <Timer endTime={timerEnd} duration={settings.timerSeconds} />}</div>
@@ -35,8 +61,8 @@ export default function OpponentScreen() {
         </div>
       )}
 
-      {/* Current word card in portrait style */}
-      <div className="flex-1 min-h-0 flex flex-col items-center justify-center">
+      {/* Current word card in portrait style: fills the free height, never shorter than its words need */}
+      <div className="flex-1 flex flex-col items-center justify-center">
         <div className="flex items-center justify-between w-56 mb-2">
           <div className="text-[10px] uppercase tracking-[0.2em] text-gray-500">They're describing</div>
           <button
@@ -48,11 +74,8 @@ export default function OpponentScreen() {
         </div>
 
         {currentWord && !wordsHidden ? (
-          <div
-            className="w-52 rounded-2xl overflow-hidden border-2 border-white/[0.08]"
-            style={{ aspectRatio: '2.5 / 4' }}
-          >
-            <div className="h-full flex flex-col">
+          <div className="w-52 flex-1 min-h-[12.5rem] max-h-[20.8rem] flex flex-col rounded-2xl overflow-hidden border-2 border-white/[0.08]">
+            <div className="flex-1 flex flex-col">
               {/* Top: 1pt word */}
               <div
                 className="flex-1 flex flex-col items-center justify-center p-4 relative"
@@ -94,10 +117,10 @@ export default function OpponentScreen() {
           </div>
         ) : (
           <div
-            className="w-52 rounded-2xl overflow-hidden border-2 border-white/[0.08]"
-            style={{ aspectRatio: '2.5 / 4', background: 'linear-gradient(to bottom, #161c32, #0f1424)' }}
+            className="w-52 flex-1 min-h-[12.5rem] max-h-[20.8rem] flex flex-col rounded-2xl overflow-hidden border-2 border-white/[0.08]"
+            style={{ background: 'linear-gradient(to bottom, #161c32, #0f1424)' }}
           >
-            <div className="h-full flex items-center justify-center">
+            <div className="flex-1 flex items-center justify-center">
               <div className="font-display text-xl text-gray-600 tracking-wider">
                 {wordsHidden ? 'Words hidden' : '...'}
               </div>
@@ -114,25 +137,16 @@ export default function OpponentScreen() {
       {/* BONK button */}
       <div className="flex items-center justify-center py-2">
         <button
-          onClick={() => socket.emit('bonk:alert')}
+          onClick={bonk}
+          disabled={secondsLeft > 0}
+          aria-label={secondsLeft > 0 ? `BONK again in ${secondsLeft} seconds` : undefined}
           className="bonk-btn w-36 h-36 rounded-full text-white font-display text-4xl tracking-wider
-                     flex items-center justify-center"
+                     flex flex-col items-center justify-center disabled:opacity-40 disabled:shadow-none"
         >
           BONK!
+          {secondsLeft > 0 && <span className="text-base tracking-normal opacity-90">{secondsLeft}s</span>}
         </button>
       </div>
-
-      {/* Score */}
-      <div className="flex gap-6 text-center justify-center">
-        <div>
-          <div className="text-[10px] uppercase tracking-wider text-amber-400/60">Team A</div>
-          <div className="font-display text-xl text-amber-400">{scores.A}</div>
-        </div>
-        <div>
-          <div className="text-[10px] uppercase tracking-wider text-emerald-400/60">Team B</div>
-          <div className="font-display text-xl text-emerald-400">{scores.B}</div>
-        </div>
-      </div>
-    </div>
+    </motion.div>
   );
 }
