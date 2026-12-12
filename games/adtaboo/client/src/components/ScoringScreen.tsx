@@ -1,5 +1,8 @@
-import { useGameStore, useIsHost, useTeamName, SESSION_KEY } from '../store';
+import { useState } from 'react';
+import { ConfirmModal, fadeInMotion, scorePopMotion, slideUpMotion } from '@games/client-core';
+import { useGameStore, useIsHost, useTeamName } from '../store';
 import { socket } from '../socket';
+import { motion } from 'motion/react';
 
 export default function ScoringScreen() {
   const turnResults = useGameStore((s) => s.turnResults);
@@ -7,16 +10,13 @@ export default function ScoringScreen() {
   const round = useGameStore((s) => s.round);
   const settings = useGameStore((s) => s.settings);
   const host = useIsHost();
-  const phase = useGameStore((s) => s.phase);
-  const isGameOver = phase === 'GAME_OVER';
   const teamAName = useTeamName('A');
   const teamBName = useTeamName('B');
+  const [confirmingEndGame, setConfirmingEndGame] = useState(false);
 
   return (
-    <div className="h-full flex flex-col items-center justify-center p-6 gap-6 animate-fade-in">
-      <h2 className="font-display text-2xl text-white tracking-wider">
-        {isGameOver ? 'Game Over' : `Round ${round} Complete`}
-      </h2>
+    <motion.div {...fadeInMotion} className="min-h-full flex flex-col items-center justify-center p-6 gap-6">
+      <h2 className="font-display text-2xl text-white tracking-wider">Round {round} Complete</h2>
 
       {/* Per-team turn results */}
       <div className="flex gap-4 w-full max-w-sm">
@@ -25,7 +25,7 @@ export default function ScoringScreen() {
       </div>
 
       {/* Overall scores */}
-      <div className="flex gap-10 text-center animate-score-pop">
+      <motion.div {...scorePopMotion} className="flex gap-10 text-center">
         <div>
           <div className="text-team-a-glow font-display text-sm tracking-wider">{teamAName}</div>
           <div
@@ -45,65 +45,46 @@ export default function ScoringScreen() {
             {scores.B}
           </div>
         </div>
+      </motion.div>
+
+      {/* The last round's review goes straight to GAME_OVER, so with a round limit another round always follows */}
+      <div className="text-gray-400 text-xs tracking-wider uppercase">
+        {settings.rounds === null ? `Round ${round} complete` : `Round ${round + 1} next`}
       </div>
 
-      {!isGameOver && (
-        <div className="text-gray-400 text-xs tracking-wider uppercase">
-          {settings.rounds === null
-            ? `Round ${round} complete`
-            : round < settings.rounds
-              ? `Round ${round + 1} next`
-              : 'Final round'}
-        </div>
-      )}
-
-      {host && !isGameOver && (
-        <div className="w-full max-w-xs space-y-3">
+      {/* Anyone can start the next round; only the host can end the game */}
+      <div className="w-full max-w-xs space-y-3">
+        <button
+          data-testid="scoring-next-round-button"
+          onClick={() => socket.emit('round:next')}
+          className="btn-primary w-full py-4 rounded-2xl text-white font-display text-lg tracking-wider transition-all active:scale-[0.97]"
+        >
+          Next Round
+        </button>
+        {host && settings.rounds === null && (
           <button
-            data-testid="scoring-next-round-button"
-            onClick={() => socket.emit('round:next')}
-            className="btn-primary w-full py-4 rounded-2xl text-white font-display text-lg tracking-wider transition-all active:scale-[0.97]"
+            data-testid="scoring-end-game-button"
+            onClick={() => setConfirmingEndGame(true)}
+            className="w-full min-h-12 py-3 text-gray-400 hover:text-white transition-colors text-sm"
           >
-            {settings.rounds !== null && round >= settings.rounds ? 'See Final Results' : 'Next Round'}
+            End Game
           </button>
-          {settings.rounds === null && (
-            <button
-              data-testid="scoring-end-game-button"
-              onClick={() => socket.emit('game:end')}
-              className="w-full py-3 text-gray-400 hover:text-white transition-colors text-sm"
-            >
-              End Game
-            </button>
-          )}
-        </div>
+        )}
+      </div>
+      {confirmingEndGame && (
+        <ConfirmModal
+          destructive
+          title="End the game?"
+          message="The game ends for everyone and the final scores are shown."
+          confirmLabel="End Game"
+          onConfirm={() => {
+            socket.emit('game:end');
+            setConfirmingEndGame(false);
+          }}
+          onCancel={() => setConfirmingEndGame(false)}
+        />
       )}
-      {!host && !isGameOver && (
-        <div className="text-gray-500 text-xs tracking-wider animate-pulse-slow">Waiting for host to continue...</div>
-      )}
-
-      {isGameOver && (
-        <div className="w-full max-w-xs space-y-3">
-          <button
-            data-testid="scoring-play-again-button"
-            onClick={() => socket.emit('game:play-again')}
-            className="btn-primary w-full py-4 rounded-2xl text-white font-display text-lg tracking-wider transition-all active:scale-[0.97]"
-          >
-            Play Again
-          </button>
-          <button
-            onClick={() => {
-              socket.emit('room:leave');
-              useGameStore.getState().reset();
-              localStorage.removeItem(SESSION_KEY);
-              window.history.replaceState(null, '', '/');
-            }}
-            className="w-full py-3 text-gray-400 hover:text-white transition-colors text-sm"
-          >
-            Leave Room
-          </button>
-        </div>
-      )}
-    </div>
+    </motion.div>
   );
 }
 
@@ -119,7 +100,7 @@ function TurnResult({
   const teamName = useTeamName(team);
 
   return (
-    <div className={`flex-1 glass-card rounded-xl p-3 border ${color} animate-slide-up`}>
+    <motion.div {...slideUpMotion} className={`flex-1 glass-card rounded-xl p-3 border ${color}`}>
       <div className={`font-display text-sm tracking-wider mb-2 ${textColor}`}>{teamName}</div>
       {result ? (
         <div className="space-y-1 text-xs">
@@ -144,6 +125,6 @@ function TurnResult({
       ) : (
         <div className="text-gray-500 text-xs">—</div>
       )}
-    </div>
+    </motion.div>
   );
 }

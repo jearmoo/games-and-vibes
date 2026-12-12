@@ -84,7 +84,7 @@ export default function CompToolbar() {
           message="Your current game progress will be lost."
           confirmLabel="Leave"
           cancelLabel="Stay"
-          confirmClass="btn-primary"
+          destructive
           onConfirm={() => {
             setConfirming(false);
             navigateHome();

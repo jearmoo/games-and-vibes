@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react';
 import { socket } from '../socket';
 import { useGameStore, getRoomCodeFromUrl, SESSION_KEY } from '../store';
+import { motion } from 'motion/react';
+import { fadeInMotion, slideUpMotion } from '@games/client-core';
 
 export default function HomeScreen() {
   const urlCode = getRoomCodeFromUrl();
@@ -10,14 +12,20 @@ export default function HomeScreen() {
   const [joinCode, setJoinCode] = useState(urlCode || '');
   const [mode, setMode] = useState<'menu' | 'join'>(urlCode ? 'join' : 'menu');
   const [loading, setLoading] = useState(false);
+  // Join errors ("name taken", "removed until the lobby") stay under the form until the next try, not a 4s toast
+  const [formError, setFormError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (error) setLoading(false);
+    if (!error) return;
+    setLoading(false);
+    setFormError(error);
   }, [error]);
 
   const handleCreate = () => {
     if (!name.trim() || loading) return;
     setLoading(true);
+    setFormError(null);
+    useGameStore.getState().setError(null);
     useGameStore.getState().setPlayerName(name.trim());
     socket.emit('room:create', { playerName: name.trim() });
     setTimeout(() => setLoading(false), 5000);
@@ -26,6 +34,8 @@ export default function HomeScreen() {
   const handleJoin = () => {
     if (!name.trim() || !joinCode.trim() || loading) return;
     setLoading(true);
+    setFormError(null);
+    useGameStore.getState().setError(null);
     useGameStore.getState().setPlayerName(name.trim());
     const code = joinCode.trim().toUpperCase();
     let sessionId: string | undefined;
@@ -43,7 +53,7 @@ export default function HomeScreen() {
   };
 
   return (
-    <div className="h-full flex flex-col items-center justify-center p-6 gap-10 animate-fade-in">
+    <motion.div {...fadeInMotion} className="min-h-full flex flex-col items-center justify-center p-6 gap-10">
       <div className="fixed inset-0 pointer-events-none">
         <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[600px] h-[400px] bg-indigo-600/10 rounded-full blur-[120px]" />
       </div>
@@ -75,8 +85,18 @@ export default function HomeScreen() {
           className="game-input w-full px-5 py-4 rounded-2xl text-white text-center text-lg placeholder-gray-500 font-medium"
         />
 
+        {formError && (
+          <p
+            role="alert"
+            data-testid="home-error"
+            className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-center text-sm text-red-300"
+          >
+            {formError}
+          </p>
+        )}
+
         {mode === 'menu' ? (
-          <div className="space-y-3 animate-slide-up">
+          <motion.div {...slideUpMotion} className="space-y-3">
             <button
               data-testid="home-create-button"
               onClick={handleCreate}
@@ -93,9 +113,9 @@ export default function HomeScreen() {
             >
               Join Room
             </button>
-          </div>
+          </motion.div>
         ) : (
-          <div className="space-y-3 animate-slide-up">
+          <motion.div {...slideUpMotion} className="space-y-3">
             <input
               data-testid="home-code-input"
               type="text"
@@ -125,9 +145,9 @@ export default function HomeScreen() {
                 Back
               </button>
             )}
-          </div>
+          </motion.div>
         )}
       </div>
-    </div>
+    </motion.div>
   );
 }

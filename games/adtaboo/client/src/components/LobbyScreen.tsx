@@ -1,9 +1,9 @@
 import { useState, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { useGameStore, useIsHost, useMyPlayer, useTeamName } from '../store';
-import type { TeamId } from '../store';
+import type { TeamId, Player } from '../store';
 import { socket } from '../socket';
-import { ConfirmModal } from '@games/client-core';
+import { ConfirmModal, fadeInMotion } from '@games/client-core';
 import LeaveRoomButton from './LeaveRoomButton';
 import {
   DndContext,
@@ -17,6 +17,7 @@ import {
   type DragStartEvent,
   type DragEndEvent,
 } from '@dnd-kit/core';
+import { motion } from 'motion/react';
 
 export default function LobbyScreen() {
   const roomCode = useGameStore((s) => s.roomCode);
@@ -30,7 +31,9 @@ export default function LobbyScreen() {
   const teamA = players.filter((p) => p.team === 'A');
   const teamB = players.filter((p) => p.team === 'B');
   const unassigned = players.filter((p) => !p.team);
-  const canStart = teamA.length >= 2 && teamB.length >= 2 && !!tabooMasters.A && !!tabooMasters.B;
+  // Same rule as the server's canStart, which counts connected players only
+  const connectedCount = (team: Player[]) => team.filter((p) => p.connected).length;
+  const canStart = connectedCount(teamA) >= 2 && connectedCount(teamB) >= 2 && !!tabooMasters.A && !!tabooMasters.B;
   const [starting, setStarting] = useState(false);
 
   const [timerInput, setTimerInput] = useState(String(settings.timerSeconds));
@@ -74,7 +77,7 @@ export default function LobbyScreen() {
   const settingsSummary = `${settings.rounds === null ? '∞' : settings.rounds} rds · ${settings.timerSeconds}s · ${settings.wordsPerTurn}w · ${settings.maxTabooWords} taboo`;
 
   const content = (
-    <div className="h-full flex flex-col p-4 gap-2 animate-fade-in overflow-y-auto">
+    <motion.div {...fadeInMotion} className="h-full flex flex-col p-4 gap-2 overflow-y-auto page-scroll-on-short">
       {/* Compact header row 1: room code + identity (pr-10 avoids floating help button) */}
       <div className="flex items-center justify-between pr-10">
         <div
@@ -193,7 +196,7 @@ export default function LobbyScreen() {
           onClose={() => setShowSettings(false)}
         />
       )}
-    </div>
+    </motion.div>
   );
 
   return (
@@ -441,7 +444,7 @@ function TeamColumn({
       </div>
 
       {/* Player list */}
-      <div className="flex-1 p-2.5 space-y-1 overflow-auto">
+      <div className="flex-1 p-2.5 space-y-1 overflow-auto list-scroll-on-tall">
         {players.map((p) => (
           <PlayerPill
             key={p.id}
@@ -488,7 +491,7 @@ function TeamColumn({
           message="They'll be removed from the room."
           confirmLabel="Kick"
           cancelLabel="Cancel"
-          confirmClass="btn-team-b"
+          destructive
           onConfirm={() => {
             socket.emit('player:kick', { targetId: confirmKickId });
             setConfirmKickId(null);
@@ -551,8 +554,9 @@ function SettingsModal({
       onClick={onClose}
     >
       <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" />
-      <div
-        className="relative glass-card rounded-2xl border border-white/10 max-w-xs w-full p-6 animate-fade-in"
+      <motion.div
+        {...fadeInMotion}
+        className="relative glass-card rounded-2xl border border-white/10 max-w-xs w-full p-6"
         onClick={(e) => e.stopPropagation()}
       >
         <div
@@ -645,7 +649,7 @@ function SettingsModal({
         >
           Done
         </button>
-      </div>
+      </motion.div>
     </div>,
     document.body,
   );

@@ -1,18 +1,17 @@
 import { create } from 'zustand';
-import type { WordCard, AdtabooBuzzes, TurnScoreData, TeamRoundData, RoundArchiveEntry } from '@games/adtaboo-shared';
+import type {
+  WordCard,
+  AdtabooBuzzes,
+  TurnScoreData,
+  TeamRoundData,
+  RoundArchiveEntry,
+  TeamId,
+  AdtabooPlayerDTO as Player,
+} from '@games/adtaboo-shared';
 import { GamePhase } from '@games/adtaboo-shared';
 export { SESSION_KEY } from './constants';
 export { GamePhase };
-export type { WordCard, AdtabooBuzzes, TurnScoreData, TeamRoundData, RoundArchiveEntry };
-
-export type TeamId = 'A' | 'B';
-
-export interface Player {
-  id: string;
-  name: string;
-  team: TeamId | null;
-  connected: boolean;
-}
+export type { WordCard, AdtabooBuzzes, TurnScoreData, TeamRoundData, RoundArchiveEntry, TeamId, Player };
 
 export interface SetupStatus {
   A: { ready: boolean; tabooCount: number; hasClueGiver: boolean };
@@ -109,8 +108,8 @@ export const useGameStore = create<GameStore>((set) => ({
   reset: () => set(initialState),
 }));
 
-// Expose store on window for e2e tests
-(window as any).__store = useGameStore;
+// Expose store on window for e2e tests, which run against the vite dev server. Production builds leave it out.
+if (import.meta.env.DEV) (window as any).__store = useGameStore;
 
 export function useMyPlayer(): Player | undefined {
   const playerId = useGameStore((s) => s.playerId);
@@ -155,11 +154,12 @@ export function useLiveScore() {
   return { correctCount, totalBuzzes, buzzedWords, liveScore, remaining };
 }
 
+/** A cluer who left is missing from players (the server lists only seated players), which counts as gone. */
 export function useClueGiverInfo(): { disconnected: boolean; name: string | undefined } {
   const cgId = useGameStore((s) => s.activeCluingClueGiverId);
   const players = useGameStore((s) => s.players);
   const cg = players.find((p) => p.id === cgId);
-  return { disconnected: cg ? !cg.connected : false, name: cg?.name };
+  return { disconnected: cgId !== null && !cg?.connected, name: cg?.name };
 }
 
 export function useIsHost(): boolean {

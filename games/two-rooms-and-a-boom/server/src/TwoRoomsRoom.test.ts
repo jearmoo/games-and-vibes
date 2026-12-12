@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { buildDeck, resolveSelection, ROLE_MAP, TwoRoomsPhase } from '@games/two-rooms-and-a-boom-shared';
+import {
+  buildDeck,
+  cardFace,
+  dealStatus,
+  getRole,
+  resolveSelection,
+  ROLE_MAP,
+  ROLES,
+  TwoRoomsPhase,
+} from '@games/two-rooms-and-a-boom-shared';
 import { TwoRoomsRoom } from './TwoRoomsRoom.js';
+import { buildGameState } from './buildGameState.js';
 
 function roomWithPlayers(count: number): TwoRoomsRoom {
   const room = new TwoRoomsRoom('TEST', 'p0');
@@ -106,12 +116,43 @@ describe('TwoRoomsRoom', () => {
     expect(dealt).toContain('bomber');
   });
 
-  it('clears a removed player from the assignments', () => {
+  it('takes the card away from a kicked player', () => {
     const room = roomWithPlayers(2);
     room.startGame();
     expect(room.assignedCount()).toBe(2);
-    room.removePlayer('p1');
+    room.kickPlayer('p1');
     expect(room.getRoleFor('p1')).toBeNull();
+    expect(room.assignedCount()).toBe(1);
+  });
+
+  it('keeps the card of a player who leaves, so a rejoin shows the same card', () => {
+    const room = roomWithPlayers(3);
+    room.startGame();
+    const card = room.getRoleFor('p1');
+    room.removePlayer('p1');
+    expect(room.getPlayer('p1')?.removed).toBe(true);
+    expect(room.getRoleFor('p1')).toEqual(card);
+    expect(buildGameState(room, 'p1')?.role).toEqual(card);
+  });
+
+  it('deals to every seated player, including one whose phone is offline', () => {
+    const room = roomWithPlayers(4);
+    room.getPlayer('p2')!.connected = false;
+    expect(room.dealablePlayers()).toHaveLength(4);
+    room.startGame();
+    expect(room.assignedCount()).toBe(4);
+    expect(buildGameState(room, 'p2')?.role).not.toBeNull();
+  });
+
+  it('does not deal to a player who left or was kicked before the deal', () => {
+    const room = roomWithPlayers(4);
+    room.removePlayer('p3');
+    room.kickPlayer('p2');
+    expect(room.dealablePlayers().map((p) => p.id)).toEqual(['p0', 'p1']);
+    room.startGame();
+    expect(room.assignedCount()).toBe(2);
+    expect(room.getRoleFor('p2')).toBeNull();
+    expect(room.getRoleFor('p3')).toBeNull();
   });
 
   it('returns to the lobby and forgets the deal', () => {
@@ -138,6 +179,65 @@ describe('TwoRoomsRoom', () => {
   });
 });
 
+describe('dealStatus', () => {
+  it('asks for at least 2 players before counting cards', () => {
+    const deck = buildDeck({ selectedItemIds: [], playerCount: 1 });
+    expect(dealStatus({ deck, playerCount: 1 })).toEqual({ canDeal: false, reason: 'Need at least 2 players' });
+    expect(dealStatus({ deck, playerCount: 0 }).reason).toBe('Need at least 2 players');
+  });
+
+  it('names how many cards are over', () => {
+    const one = buildDeck({ selectedItemIds: ['romeo_juliet'], playerCount: 3 });
+    expect(dealStatus({ deck: one, playerCount: 3 })).toEqual({ canDeal: false, reason: '1 card over' });
+    const two = buildDeck({ selectedItemIds: ['romeo_juliet'], playerCount: 2 });
+    expect(dealStatus({ deck: two, playerCount: 2 }).reason).toBe('2 cards over');
+  });
+
+  it('allows the deal when the deck fits', () => {
+    const deck = buildDeck({ selectedItemIds: [], playerCount: 2 });
+    expect(dealStatus({ deck, playerCount: 2 })).toEqual({ canDeal: true, reason: null });
+  });
+});
+
+describe('cardFace', () => {
+  it('shows the Red Spy in blue and names its real side', () => {
+    const face = cardFace(getRole('spy__red')!);
+    expect(face).toEqual({ color: 'blue', title: 'Red Spy', allegiance: 'You are on the Red Team' });
+  });
+
+  it('shows the Blue Spy in red and names its real side', () => {
+    const face = cardFace(getRole('spy__blue')!);
+    expect(face).toEqual({ color: 'red', title: 'Blue Spy', allegiance: 'You are on the Blue Team' });
+  });
+
+  it('keeps every other card in its own team color and name', () => {
+    for (const role of ROLES.filter((r) => !r.id.startsWith('spy__'))) {
+      expect(cardFace(role)).toEqual({ color: role.team, title: role.name, allegiance: null });
+    }
+  });
+
+  it('keeps the Spy under its real team in the catalog', () => {
+    expect(getRole('spy__red')!.team).toBe('red');
+    expect(getRole('spy__blue')!.team).toBe('blue');
+  });
+});
+
 function totalEntry(deck: ReturnType<typeof buildDeck>, roleId: string): number {
   return deck.composition.find((c) => c.roleId === roleId)?.count ?? 0;
 }
+
+describe('TwoRoomsRoom persistence of kicks and the host hand back', () => {
+  it('a restart keeps the hand back for the original host', () => {
+    const room = new TwoRoomsRoom('SEAT', 'h');
+    room.addPlayer('h', 'Host', 'sh');
+    room.addPlayer('b', 'Bob', 'sb');
+    room.getPlayer('h')!.connected = false;
+    room.handOffHost('b');
+
+    const json = JSON.parse(JSON.stringify(room.toJSON()));
+    expect(json).toMatchObject({ kickedIds: [], hostHandback: { originalHostId: 'h', interimHostId: 'b' } });
+    const restored = TwoRoomsRoom.fromJSON(json);
+    expect(restored.reclaimHost('h')).toBe(true);
+    expect(restored.hostId).toBe('h');
+  });
+});

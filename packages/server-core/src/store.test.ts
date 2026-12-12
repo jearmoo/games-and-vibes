@@ -100,6 +100,28 @@ describe('JsonFileStore', () => {
     });
   });
 
+  describe('atomic metrics flush', () => {
+    it('flush and flushSync leave no temp file and replace the old contents whole', async () => {
+      const { store, filePath } = createStore();
+      writeFileSync(filePath, JSON.stringify({ value: 1, stale: true }));
+      await store.flush({ value: 2 });
+      expect(store.load()).toEqual({ value: 2 });
+      expect(existsSync(filePath + '.tmp')).toBe(false);
+      store.flushSync({ value: 3 });
+      expect(store.load()).toEqual({ value: 3 });
+      expect(existsSync(filePath + '.tmp')).toBe(false);
+    });
+
+    it('a shutdown flushSync during a timer flush keeps the newer data', async () => {
+      const { store, filePath } = createStore();
+      const timerFlush = store.flush({ value: 'older' });
+      store.flushSync({ value: 'newer' });
+      await timerFlush;
+      expect(store.load()).toEqual({ value: 'newer' });
+      expect(existsSync(filePath + '.tmp')).toBe(false);
+    });
+  });
+
   describe('flush', () => {
     it('writes data async', async () => {
       const { store, filePath } = createStore();

@@ -1,5 +1,4 @@
 import { writeFileSync, readFileSync, existsSync, mkdirSync, unlinkSync, renameSync } from 'fs';
-import { writeFile } from 'fs/promises';
 import { dirname } from 'path';
 import { logger } from './logger.js';
 
@@ -21,11 +20,16 @@ export interface MetricsStore {
 export class JsonFileStore implements RoomStore, MetricsStore {
   constructor(private readonly path: string) {}
 
+  /** Readers see the old file or the new one, never a half written one. */
+  private writeAtomicSync(data: object): void {
+    const tmp = this.path + '.tmp';
+    writeFileSync(tmp, JSON.stringify(data, null, 2));
+    renameSync(tmp, this.path);
+  }
+
   save(data: object[]): void {
     try {
-      const tmp = this.path + '.tmp';
-      writeFileSync(tmp, JSON.stringify(data, null, 2));
-      renameSync(tmp, this.path);
+      this.writeAtomicSync(data);
       logger.info('store', 'Saved state to disk', { path: this.path, entries: data.length });
     } catch (err) {
       logger.error('store', 'Failed to save state', { path: this.path, error: String(err) });
@@ -71,19 +75,18 @@ export class JsonFileStore implements RoomStore, MetricsStore {
     }
   }
 
+  /**
+   * Written synchronously like save(), so a timer flush and the shutdown flushSync can never interleave on the one
+   * temp file. Metrics are a few KB.
+   */
   async flush(data: object): Promise<void> {
-    try {
-      mkdirSync(dirname(this.path), { recursive: true });
-      await writeFile(this.path, JSON.stringify(data, null, 2));
-    } catch (err) {
-      logger.error('store', 'Failed to flush to disk', { path: this.path, error: String(err) });
-    }
+    this.flushSync(data);
   }
 
   flushSync(data: object): void {
     try {
       mkdirSync(dirname(this.path), { recursive: true });
-      writeFileSync(this.path, JSON.stringify(data, null, 2));
+      this.writeAtomicSync(data);
     } catch (err) {
       logger.error('store', 'Failed to flush to disk (sync)', { path: this.path, error: String(err) });
     }

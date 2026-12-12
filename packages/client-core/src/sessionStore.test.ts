@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { saveSession, loadSession, clearSession } from './sessionStore.js';
 
 // Mock localStorage for Node environment
@@ -64,5 +64,35 @@ describe('sessionStore', () => {
     const data = { roomCode: 'TEST', playerId: 'id123', playerName: 'Charlie' };
     saveSession(KEY, data);
     expect(loadSession(KEY)).toEqual(data);
+  });
+
+  describe('when storage throws (private mode, quota full)', () => {
+    const quotaError = () => {
+      throw new DOMException('quota exceeded', 'QuotaExceededError');
+    };
+
+    beforeEach(() => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('saveSession does not throw and logs a warning', () => {
+      vi.spyOn(mockLocalStorage, 'setItem').mockImplementation(quotaError);
+      expect(() => saveSession(KEY, { roomCode: 'ABCD', playerId: 'p1', playerName: 'Alice' })).not.toThrow();
+      expect(console.warn).toHaveBeenCalledWith('[session] Session save failed', expect.objectContaining({ key: KEY }));
+    });
+
+    it('clearSession does not throw', () => {
+      vi.spyOn(mockLocalStorage, 'removeItem').mockImplementation(quotaError);
+      expect(() => clearSession(KEY)).not.toThrow();
+    });
+
+    it('loadSession returns null', () => {
+      vi.spyOn(mockLocalStorage, 'getItem').mockImplementation(quotaError);
+      expect(loadSession(KEY)).toBeNull();
+    });
   });
 });

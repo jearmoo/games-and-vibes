@@ -1,5 +1,6 @@
 import { motion, AnimatePresence } from 'motion/react';
 import { useCharadesStore } from '../store';
+import LoadError from './LoadError';
 
 const DIFFICULTIES = ['Easy', 'Medium', 'Hard', 'Very Hard'];
 
@@ -9,6 +10,7 @@ export default function CasualScreen() {
     casualWordCount,
     casualWords,
     casualLoading,
+    error,
     setCasualDifficulty,
     setCasualWordCount,
     generateCasualWords,
@@ -19,7 +21,7 @@ export default function CasualScreen() {
     <div className="h-full flex flex-col p-6">
       <button
         onClick={resetAll}
-        className="text-gray-500 text-sm hover:text-gray-300 transition-colors self-start mb-6"
+        className="text-gray-500 text-sm hover:text-gray-300 transition-colors self-start p-3 -mx-3 -mt-3 mb-3"
       >
         &larr; Back
       </button>
@@ -71,6 +73,7 @@ export default function CasualScreen() {
         >
           {casualLoading ? 'Generating...' : casualWords.length > 0 ? 'Generate More' : 'Generate Words'}
         </motion.button>
+        {error && <LoadError message={error} />}
 
         <AnimatePresence mode="popLayout">
           {casualWords.length > 0 && (
@@ -87,7 +90,7 @@ export default function CasualScreen() {
                   transition={{ delay: i * 0.1 }}
                   className="word-card rounded-2xl p-5 text-center"
                 >
-                  <span className="font-display text-2xl text-white tracking-wider capitalize">{word}</span>
+                  <span className="font-display text-2xl text-white tracking-wider capitalize break-words">{word}</span>
                 </motion.div>
               ))}
             </motion.div>

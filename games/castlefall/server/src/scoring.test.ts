@@ -1,0 +1,135 @@
+import { describe, expect, it } from 'vitest';
+import { CASTLEFALL_POINTS, scoreRound, type RoundFacts, type ScoreLine } from '@games/castlefall-shared';
+
+const P = CASTLEFALL_POINTS;
+
+/** a1 a2 a3 share a word, b1 b2 b3 share the other. */
+const players: RoundFacts['players'] = [
+  { id: 'a1', team: 1 },
+  { id: 'a2', team: 1 },
+  { id: 'a3', team: 1 },
+  { id: 'b1', team: 2 },
+  { id: 'b2', team: 2 },
+  { id: 'b3', team: 2 },
+];
+
+function totals(lines: ScoreLine[]): Record<string, number> {
+  const out: Record<string, number> = Object.fromEntries(players.map((p) => [p.id, 0]));
+  for (const line of lines) out[line.playerId] += line.points;
+  return out;
+}
+
+function sourcesFor({ lines, playerId }: { lines: ScoreLine[]; playerId: string }): string[] {
+  return lines.filter((l) => l.playerId === playerId).map((l) => l.source);
+}
+
+describe('scoreRound', () => {
+  it('right clap, word kept: clapper, named teammates and the other teammates each score their line', () => {
+    const lines = scoreRound({
+      players,
+      claps: [{ clapperId: 'a1', selectedIds: ['a2'], right: true }],
+      guess: { stolen: false, lockedRightIds: [] },
+    });
+    expect(totals(lines)).toEqual({
+      a1: P.clapWonClapper,
+      a2: P.clapWonNamed,
+      a3: P.clapWonTeammate,
+      b1: 0,
+      b2: 0,
+      b3: 0,
+    });
+    expect(sourcesFor({ lines, playerId: 'a2' })).toEqual(['clapWonNamed']);
+  });
+
+  it('right clap, word stolen: clapper and named lines, steal for the whole guessing team, bonus for locked right', () => {
+    const lines = scoreRound({
+      players,
+      claps: [{ clapperId: 'a1', selectedIds: ['a2'], right: true }],
+      guess: { stolen: true, lockedRightIds: ['b1', 'b2'] },
+    });
+    expect(totals(lines)).toEqual({
+      a1: P.stolenClapper,
+      a2: P.stolenNamed,
+      a3: 0,
+      b1: P.stealTeam + P.stealLockedBonus,
+      b2: P.stealTeam + P.stealLockedBonus,
+      b3: P.stealTeam,
+    });
+  });
+
+  it('wrong clap: the clapper pays, each opposing player gets the opponent line, per wrong clap', () => {
+    const lines = scoreRound({
+      players,
+      claps: [
+        { clapperId: 'a1', selectedIds: ['b1'], right: false },
+        { clapperId: 'a2', selectedIds: ['b2'], right: false },
+      ],
+      guess: null,
+    });
+    expect(totals(lines)).toEqual({
+      a1: P.wrongClapClapper,
+      a2: P.wrongClapClapper,
+      a3: 0,
+      b1: 2 * P.wrongClapOpponent,
+      b2: 2 * P.wrongClapOpponent,
+      b3: 2 * P.wrongClapOpponent,
+    });
+  });
+
+  it('adds wrong claps and the right clap result together', () => {
+    const lines = scoreRound({
+      players,
+      claps: [
+        { clapperId: 'b3', selectedIds: ['a1'], right: false },
+        { clapperId: 'a1', selectedIds: ['a2'], right: true },
+      ],
+      guess: { stolen: false, lockedRightIds: [] },
+    });
+    expect(totals(lines)).toEqual({
+      a1: P.clapWonClapper + P.wrongClapOpponent,
+      a2: P.clapWonNamed + P.wrongClapOpponent,
+      a3: P.clapWonTeammate + P.wrongClapOpponent,
+      b1: 0,
+      b2: 0,
+      b3: P.wrongClapClapper,
+    });
+  });
+
+  it('pays nothing for a right clap when there was no guess', () => {
+    expect(
+      scoreRound({ players, claps: [{ clapperId: 'a1', selectedIds: ['a2'], right: true }], guess: null }),
+    ).toEqual([]);
+  });
+
+  it('leaves out zero point lines and gives every line a reason', () => {
+    const lines = scoreRound({
+      players,
+      claps: [
+        { clapperId: 'b1', selectedIds: ['a1'], right: false },
+        { clapperId: 'a1', selectedIds: ['a2'], right: true },
+      ],
+      guess: { stolen: true, lockedRightIds: ['b2'] },
+    });
+    for (const line of lines) {
+      expect(line.points).not.toBe(0);
+      expect(line.points).toBe(P[line.source]);
+      expect(line.reason.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('keeps the point table names the balance sheet uses', () => {
+    expect(Object.keys(P).sort()).toEqual(
+      [
+        'clapWonClapper',
+        'clapWonNamed',
+        'clapWonTeammate',
+        'stolenClapper',
+        'stolenNamed',
+        'stealTeam',
+        'stealLockedBonus',
+        'wrongClapClapper',
+        'wrongClapOpponent',
+      ].sort(),
+    );
+  });
+});

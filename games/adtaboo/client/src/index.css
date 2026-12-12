@@ -3,7 +3,9 @@
 /* Taboo-specific button styles */
 .btn-team-a {
   background: linear-gradient(135deg, #2563eb, #3b82f6);
-  box-shadow: 0 0 20px rgba(59, 130, 246, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  box-shadow:
+    0 0 20px rgba(59, 130, 246, 0.3),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
 }
 .btn-team-a:active {
   box-shadow: 0 0 30px rgba(59, 130, 246, 0.5);
@@ -11,7 +13,9 @@
 
 .btn-team-b {
   background: linear-gradient(135deg, #dc2626, #ef4444);
-  box-shadow: 0 0 20px rgba(239, 68, 68, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  box-shadow:
+    0 0 20px rgba(239, 68, 68, 0.3),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
 }
 .btn-team-b:active {
   box-shadow: 0 0 30px rgba(239, 68, 68, 0.5);
@@ -31,4 +35,18 @@
   box-shadow:
     0 0 60px rgba(239, 68, 68, 0.6),
     0 0 120px rgba(239, 68, 68, 0.3);
+}
+
+/* Short viewports: the pinned blocks under a scrolling list leave the list no room, so the whole
+   screen scrolls in the App main area instead. Taller phones keep the pinned layout. */
+@media (max-height: 640px) {
+  .page-scroll-on-short {
+    height: auto;
+    min-height: 100%;
+    overflow-y: visible;
+  }
+  .page-scroll-on-short .list-scroll-on-tall {
+    overflow: visible;
+    min-height: auto;
+  }
 }

@@ -1,12 +1,12 @@
 import { create } from 'zustand';
+import { leaveRoom } from '@games/client-core';
 import {
   TwoRoomsEvent,
   TwoRoomsPhase,
-  type DeckCount,
   type PrivateRole,
-  type TwoRoomsPlayerDTO,
   type TwoRoomsRoomDTO,
 } from '@games/two-rooms-and-a-boom-shared';
+import { SESSION_KEY } from './constants';
 import { socket } from './socket';
 
 interface GameStore {
@@ -21,7 +21,6 @@ interface GameStore {
 
   // Reveal
   myRole: PrivateRole | null;
-  composition: DeckCount[];
 
   // UI
   error: string | null;
@@ -29,9 +28,7 @@ interface GameStore {
 
   // Setters
   setConnected: (connected: boolean) => void;
-  setPlayerName: (name: string) => void;
   setError: (message: string | null) => void;
-  setKickReason: (message: string | null) => void;
   reset: () => void;
 
   // Actions
@@ -50,14 +47,11 @@ export const useGameStore = create<GameStore>((set, get) => ({
   roomCode: null,
   room: null,
   myRole: null,
-  composition: [],
   error: null,
   kickReason: null,
 
   setConnected: (connected) => set({ connected }),
-  setPlayerName: (playerName) => set({ playerName }),
   setError: (error) => set({ error }),
-  setKickReason: (kickReason) => set({ kickReason }),
 
   reset: () =>
     set({
@@ -65,7 +59,6 @@ export const useGameStore = create<GameStore>((set, get) => ({
       roomCode: null,
       room: null,
       myRole: null,
-      composition: [],
       error: null,
     }),
 
@@ -79,10 +72,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     socket.emit('room:join', { roomCode: roomCode.toUpperCase(), playerName });
   },
 
-  leaveRoom: () => {
-    socket.emit('room:leave');
-    get().reset();
-  },
+  leaveRoom: () => leaveRoom({ socket, sessionKey: SESSION_KEY, resetStore: get().reset }),
 
   updateSelection: (selectedItemIds) => {
     // Optimistic local update so the host's UI is snappy; the server echoes RolesUpdated.
@@ -103,10 +93,6 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
 export function usePhase(): TwoRoomsPhase | null {
   return useGameStore((s) => (s.room?.phase as TwoRoomsPhase | null) ?? null);
-}
-
-export function useMyPlayer(): TwoRoomsPlayerDTO | undefined {
-  return useGameStore((s) => s.room?.players.find((p) => p.id === s.playerId));
 }
 
 export function useIsHost(): boolean {

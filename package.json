@@ -12,14 +12,18 @@
     "dev:castlefall": "concurrently \"pnpm --filter @games/castlefall-server dev\" \"pnpm --filter @games/castlefall-client dev\"",
     "dev:tworooms": "concurrently \"pnpm --filter @games/two-rooms-and-a-boom-server dev\" \"pnpm --filter @games/two-rooms-and-a-boom-client dev\"",
     "dev:charades": "concurrently \"pnpm --filter @games/charades-server dev\" \"pnpm --filter @games/charades-client dev\"",
+    "dev:interference": "concurrently \"pnpm --filter @games/interference-server dev\" \"VITE_PORT=5176 INTERFERENCE_SERVER_PORT=4090 pnpm --filter @games/interference-client dev\"",
     "dev:landing": "pnpm --filter @games/landing dev",
+    "bots": "pnpm --filter @games/bot-engine bots",
+    "bots:next": "pnpm --filter @games/bot-engine bots:next",
+    "smoke:interference": "pnpm --filter @games/bot-engine smoke:interference",
     "build": "pnpm -r build",
-    "lint": "eslint \"packages/*/src/**/*.ts\" \"games/*/client/src/**/*.{ts,tsx}\" \"games/*/server/src/**/*.ts\" \"apps/*/src/**/*.{ts,tsx}\"",
-    "format": "prettier --write \"packages/*/src/**/*.ts\" \"games/*/client/src/**/*.{ts,tsx}\" \"games/*/server/src/**/*.ts\" \"apps/*/src/**/*.{ts,tsx}\"",
-    "format:check": "prettier --check \"packages/*/src/**/*.ts\" \"games/*/client/src/**/*.{ts,tsx}\" \"games/*/server/src/**/*.ts\" \"apps/*/src/**/*.{ts,tsx}\"",
+    "lint": "eslint \"packages/*/src/**/*.{ts,tsx}\" \"games/*/client/src/**/*.{ts,tsx}\" \"games/*/server/src/**/*.ts\" \"games/*/shared/src/**/*.ts\" \"apps/*/src/**/*.{ts,tsx}\"",
+    "format": "prettier --write \"packages/*/src/**/*.{ts,tsx}\" \"games/*/client/src/**/*.{ts,tsx}\" \"games/*/server/src/**/*.ts\" \"games/*/shared/src/**/*.ts\" \"apps/*/src/**/*.{ts,tsx}\"",
+    "format:check": "prettier --check \"packages/*/src/**/*.{ts,tsx}\" \"games/*/client/src/**/*.{ts,tsx}\" \"games/*/server/src/**/*.ts\" \"games/*/shared/src/**/*.ts\" \"apps/*/src/**/*.{ts,tsx}\"",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r --filter='!*-e2e' test",
-    "test:e2e": "pnpm -r --filter='*-e2e' test"
+    "test:e2e": "pnpm -r --filter='*-e2e' test:e2e"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
+import { motion } from 'motion/react';
+import { fadeInMotion } from '@games/client-core';
 
 export function HelpButton({ className }: { className?: string }) {
   const [open, setOpen] = useState(false);
@@ -31,8 +33,9 @@ export default function HelpModal({ onClose }: { onClose: () => void }) {
       onClick={onClose}
     >
       <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" />
-      <div
-        className="relative glass-card rounded-2xl border border-white/10 max-w-sm w-full max-h-[80vh] overflow-auto p-5 animate-fade-in"
+      <motion.div
+        {...fadeInMotion}
+        className="relative glass-card rounded-2xl border border-white/10 max-w-sm w-full max-h-[80vh] overflow-auto p-5"
         onClick={(e) => e.stopPropagation()}
       >
         <button
@@ -85,14 +88,17 @@ export default function HelpModal({ onClose }: { onClose: () => void }) {
                 <span className="text-amber-400 font-medium">+3</span> hard word &nbsp;
                 <span className="text-red-400 font-medium">-1</span> skip or bonk
               </p>
-              <p className="text-xs text-gray-400">The cluer can adjust points on the review screen after each turn.</p>
+              <p className="text-xs text-gray-400">
+                Anyone on the team that just played can adjust points on the review screen and lock them in.
+              </p>
             </div>
           </div>
 
           <div>
             <div className="text-amber-400 font-semibold text-xs uppercase tracking-wider mb-1">Flow</div>
             <p className="text-gray-300 text-xs mb-2">
-              Each round, both teams take one turn. The game continues until the host ends it.
+              Each round, both teams take one turn. The game ends after the set number of rounds, or when the host ends
+              it between rounds.
             </p>
             <div className="flex items-center gap-1.5 text-xs text-gray-400 flex-wrap">
               <span className="px-2 py-0.5 rounded bg-amber-500/10 text-amber-400">Team A Clues</span>
@@ -107,7 +113,7 @@ export default function HelpModal({ onClose }: { onClose: () => void }) {
             </div>
           </div>
         </div>
-      </div>
+      </motion.div>
     </div>,
     document.body,
   );

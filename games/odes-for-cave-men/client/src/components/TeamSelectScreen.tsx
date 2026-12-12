@@ -1,13 +1,15 @@
 import { useTeamPlayers, useTeamName } from '../store';
 import { socket } from '../socket';
 import type { TeamId } from '@games/odes-for-cave-men-shared';
+import { motion } from 'motion/react';
+import { fadeInMotion } from '@games/client-core';
 
 export default function TeamSelectScreen() {
   const teamAPlayers = useTeamPlayers('A');
   const teamBPlayers = useTeamPlayers('B');
 
   return (
-    <div className="h-full flex flex-col items-center justify-center p-6 gap-8 animate-fade-in">
+    <motion.div {...fadeInMotion} className="h-full flex flex-col items-center justify-center p-6 gap-8">
       <div className="text-center">
         <h2 className="font-display text-2xl tracking-wider text-white mb-2">Game in Progress</h2>
         <p className="text-gray-400 text-sm">Pick a team to jump in</p>
@@ -17,7 +19,7 @@ export default function TeamSelectScreen() {
         <TeamButton team="A" playerCount={teamAPlayers.length} />
         <TeamButton team="B" playerCount={teamBPlayers.length} />
       </div>
-    </div>
+    </motion.div>
   );
 }
 

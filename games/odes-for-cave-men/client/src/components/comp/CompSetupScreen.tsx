@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { useCompStore } from '../../compStore';
+import { motion } from 'motion/react';
+import { fadeInMotion } from '@games/client-core';
 
 const TIMER_OPTIONS = [60, 90, 120, 180];
 
@@ -17,7 +19,7 @@ export default function CompSetupScreen() {
   };
 
   return (
-    <div className="h-full flex flex-col items-center justify-center p-6 pt-12 gap-8 animate-fade-in">
+    <motion.div {...fadeInMotion} className="h-full flex flex-col items-center justify-center p-6 pt-12 gap-8">
       <div className="text-center">
         <h1 className="font-display text-3xl text-white tracking-wider mb-1">Pass the Phone</h1>
         <p className="text-gray-500 text-xs tracking-wider">One device. Small words. Big fun.</p>
@@ -51,6 +53,6 @@ export default function CompSetupScreen() {
           {loading ? 'Loading...' : 'Start Game'}
         </button>
       </div>
-    </div>
+    </motion.div>
   );
 }

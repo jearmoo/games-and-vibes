@@ -1,12 +1,12 @@
 import { Server } from 'socket.io';
 import type { SocketContext } from '@games/server-core';
-import { logger, MetricsCollector } from '@games/server-core';
+import { logger } from '@games/server-core';
 import type { TeamId } from '@games/adtaboo-shared';
 import { GamePhase } from '@games/adtaboo-shared';
 import { AdtabooRoom } from '../AdtabooRoom.js';
 import { prepareCluingPhase, emitSetupCards } from './setupHandlers.js';
 
-export function handleTurnEnd(room: AdtabooRoom, team: TeamId, io: Server, _metrics: MetricsCollector) {
+export function handleTurnEnd(room: AdtabooRoom, team: TeamId, io: Server) {
   const result = room.endCluing();
   if (!result || !room.game) return;
   logger.info('game', 'Cluing ended, entering review', { room: room.code, team, turnScore: result.turnScore });
@@ -22,6 +22,14 @@ export function handleTurnEnd(room: AdtabooRoom, team: TeamId, io: Server, _metr
   });
 }
 
+/** The cluer acts, or the host does when the cluer is gone, so a turn never waits on someone who left. */
+function isCluerOrHostFallback({ room, playerId, team }: { room: AdtabooRoom; playerId: string; team: TeamId }) {
+  const cluerId = room.game!.challenges[team].clueGiverId;
+  if (playerId === cluerId) return true;
+  const cluer = cluerId ? room.getPlayer(cluerId) : undefined;
+  return playerId === room.hostId && !cluer?.connected;
+}
+
 export function registerGameHandlers(ctx: SocketContext<AdtabooRoom>) {
   const { io, socket, rooms, metrics } = ctx;
 
@@ -32,17 +40,18 @@ export function registerGameHandlers(ctx: SocketContext<AdtabooRoom>) {
     if (!room?.game) return;
     const cluingTeam = room.getCluingTeam();
     if (!cluingTeam) return;
-    const challenge = room.getActiveChallenge();
-    if (!challenge || playerId !== challenge.clueGiverId) return;
+    if (room.game.phase !== GamePhase.CLUING_A && room.game.phase !== GamePhase.CLUING_B) return;
+    if (!isCluerOrHostFallback({ room, playerId, team: cluingTeam })) return;
     if (room.game.timerEnd !== null) return;
 
-    const timerEnd = room.beginCluingTimer(() => handleTurnEnd(room, cluingTeam, io, metrics));
-    logger.info('game', 'Clue-giver began cluing', { room: room.code, team: cluingTeam });
+    const timerEnd = room.beginCluingTimer(() => handleTurnEnd(room, cluingTeam, io));
+    logger.info('game', 'Cluing began', { room: room.code, team: cluingTeam, byHost: playerId === room.hostId });
     io.to(room.code).emit('clue:timer-started', { timerEnd });
   });
 
-  socket.on('clue:got-it', ({ cardIndex }: { cardIndex: number }) => {
-    if (typeof cardIndex !== 'number' || !Number.isInteger(cardIndex) || cardIndex < 0) return;
+  socket.on('clue:got-it', (payload: { cardIndex: number }) => {
+    if (!Number.isInteger(payload?.cardIndex)) return;
+    const { cardIndex } = payload;
     const playerId = ctx.getPlayerId();
     if (!playerId) return;
     const room = rooms.getRoomForPlayer(playerId);
@@ -64,11 +73,13 @@ export function registerGameHandlers(ctx: SocketContext<AdtabooRoom>) {
     });
 
     if (room.allCardsResolved()) {
-      handleTurnEnd(room, cluingTeam, io, metrics);
+      handleTurnEnd(room, cluingTeam, io);
     }
   });
 
-  socket.on('clue:undo', ({ cardIndex }: { cardIndex: number }) => {
+  socket.on('clue:undo', (payload: { cardIndex: number }) => {
+    if (!Number.isInteger(payload?.cardIndex)) return;
+    const { cardIndex } = payload;
     const playerId = ctx.getPlayerId();
     if (!playerId) return;
     const room = rooms.getRoomForPlayer(playerId);
@@ -91,10 +102,12 @@ export function registerGameHandlers(ctx: SocketContext<AdtabooRoom>) {
     if (!challenge || playerId !== challenge.clueGiverId) return;
     if (room.game.timerEnd === null) return;
     logger.info('game', 'Clue-giver ended turn early', { room: room.code, team: cluingTeam });
-    handleTurnEnd(room, cluingTeam, io, metrics);
+    handleTurnEnd(room, cluingTeam, io);
   });
 
-  socket.on('taboo:buzz', ({ tabooWord }: { tabooWord: string }) => {
+  socket.on('taboo:buzz', (payload: { tabooWord: string }) => {
+    if (typeof payload?.tabooWord !== 'string') return;
+    const { tabooWord } = payload;
     const playerId = ctx.getPlayerId();
     if (!playerId) return;
     const room = rooms.getRoomForPlayer(playerId);
@@ -115,7 +128,9 @@ export function registerGameHandlers(ctx: SocketContext<AdtabooRoom>) {
     });
   });
 
-  socket.on('taboo:undo-buzz', ({ tabooWord }: { tabooWord: string }) => {
+  socket.on('taboo:undo-buzz', (payload: { tabooWord: string }) => {
+    if (typeof payload?.tabooWord !== 'string') return;
+    const { tabooWord } = payload;
     const playerId = ctx.getPlayerId();
     if (!playerId) return;
     const room = rooms.getRoomForPlayer(playerId);
@@ -144,12 +159,8 @@ export function registerGameHandlers(ctx: SocketContext<AdtabooRoom>) {
     if (!room?.game) return null;
     if (room.game.phase !== GamePhase.REVIEW_A && room.game.phase !== GamePhase.REVIEW_B) return null;
     const team: TeamId = room.game.phase === GamePhase.REVIEW_A ? 'A' : 'B';
-    const cluerId = room.game.challenges[team].clueGiverId;
-    if (playerId === cluerId) return { room, team };
-    // Fallback: allow host if cluer is disconnected
-    const cluer = cluerId ? room.getPlayer(cluerId) : null;
-    if (playerId === room.hostId && (!cluer || !cluer.connected)) return { room, team };
-    return null;
+    if (!isCluerOrHostFallback({ room, playerId, team })) return null;
+    return { room, team };
   }
 
   function emitReviewUpdate(room: AdtabooRoom, team: TeamId): void {
@@ -160,25 +171,29 @@ export function registerGameHandlers(ctx: SocketContext<AdtabooRoom>) {
     });
   }
 
-  socket.on('review:buzz', ({ tabooWord }: { tabooWord: string }) => {
+  socket.on('review:buzz', (payload: { tabooWord: string }) => {
+    if (typeof payload?.tabooWord !== 'string') return;
     const rc = getReviewContext();
     if (!rc) return;
-    const count = rc.room.buzzTabooWord(tabooWord);
+    const count = rc.room.buzzTabooWord(payload.tabooWord);
     if (count === 0) return;
     rc.room.recalcTurnScore(rc.team);
     emitReviewUpdate(rc.room, rc.team);
   });
 
-  socket.on('review:undo-buzz', ({ tabooWord }: { tabooWord: string }) => {
+  socket.on('review:undo-buzz', (payload: { tabooWord: string }) => {
+    if (typeof payload?.tabooWord !== 'string') return;
     const rc = getReviewContext();
     if (!rc) return;
-    const count = rc.room.undoBuzzTabooWord(tabooWord);
+    const count = rc.room.undoBuzzTabooWord(payload.tabooWord);
     if (count === null) return;
     rc.room.recalcTurnScore(rc.team);
     emitReviewUpdate(rc.room, rc.team);
   });
 
-  socket.on('review:toggle-card', ({ cardIndex }: { cardIndex: number }) => {
+  socket.on('review:toggle-card', (payload: { cardIndex: number }) => {
+    if (!Number.isInteger(payload?.cardIndex)) return;
+    const { cardIndex } = payload;
     const rc = getReviewContext();
     if (!rc) return;
     const card = rc.room.game!.challenges[rc.team].cards[cardIndex];
@@ -227,8 +242,8 @@ export function registerGameHandlers(ctx: SocketContext<AdtabooRoom>) {
     const playerId = ctx.getPlayerId();
     if (!playerId) return;
     const room = rooms.getRoomForPlayer(playerId);
+    // Anyone seated may advance, so a host who walks away never stalls the room. Ending the game stays host only.
     if (!room?.game || room.game.phase !== GamePhase.ROUND_RESULT) return;
-    if (room.hostId !== playerId) return;
 
     room.ensureTabooMaster('A');
     room.ensureTabooMaster('B');
@@ -287,7 +302,7 @@ export function registerGameHandlers(ctx: SocketContext<AdtabooRoom>) {
     const playerId = ctx.getPlayerId();
     if (!playerId) return;
     const room = rooms.getRoomForPlayer(playerId);
-    if (!room) return;
+    if (room?.game?.phase !== GamePhase.GAME_OVER) return;
     if (room.hostId !== playerId) return;
     logger.info('game', 'Play again', { room: room.code });
     room.resetToLobby();

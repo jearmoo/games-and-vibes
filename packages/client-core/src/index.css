@@ -2,7 +2,9 @@
 @tailwind components;
 @tailwind utilities;
 
-html, body, #root {
+html,
+body,
+#root {
   height: 100%;
   overscroll-behavior: none;
   background-color: #080c18;
@@ -36,7 +38,9 @@ body {
 .game-input {
   background: rgba(15, 20, 36, 0.6);
   border: 1px solid rgba(255, 255, 255, 0.08);
-  transition: border-color 0.2s, box-shadow 0.2s;
+  transition:
+    border-color 0.2s,
+    box-shadow 0.2s;
 }
 .game-input:focus {
   border-color: rgba(99, 102, 241, 0.5);
@@ -47,7 +51,9 @@ body {
 /* Primary button */
 .btn-primary {
   background: linear-gradient(135deg, #4f46e5, #7c3aed);
-  box-shadow: 0 0 20px rgba(99, 102, 241, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  box-shadow:
+    0 0 20px rgba(99, 102, 241, 0.3),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
 }
 .btn-primary:active {
   box-shadow: 0 0 30px rgba(99, 102, 241, 0.5);
@@ -56,13 +62,33 @@ body {
 /* Success button */
 .btn-success {
   background: linear-gradient(135deg, #059669, #10b981);
-  box-shadow: 0 0 20px rgba(16, 185, 129, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  box-shadow:
+    0 0 20px rgba(16, 185, 129, 0.3),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
 }
 .btn-success:active {
   box-shadow: 0 0 30px rgba(16, 185, 129, 0.5);
 }
 
+/* Danger button: destructive confirms (kick, leave, end game) */
+.btn-danger {
+  background: linear-gradient(135deg, #dc2626, #ef4444);
+  box-shadow:
+    0 0 20px rgba(239, 68, 68, 0.3),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+.btn-danger:active {
+  box-shadow: 0 0 30px rgba(239, 68, 68, 0.5);
+}
+
 /* Scrollbar */
-::-webkit-scrollbar { width: 4px; }
-::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.1); border-radius: 4px; }
+::-webkit-scrollbar {
+  width: 4px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 4px;
+}

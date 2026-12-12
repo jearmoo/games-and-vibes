@@ -1,7 +1,17 @@
 import { useState, useCallback } from 'react';
-import { ConfirmModal } from '@games/client-core';
+import { motion } from 'motion/react';
+import { ConfirmModal, fadeInMotion } from '@games/client-core';
+import {
+  CASTLEFALL_POINTS,
+  CastlefallEvent,
+  MIN_CLAIM_SIZE,
+  effectiveClaimSize,
+  maxClaimSize,
+} from '@games/castlefall-shared';
 import { socket } from '../socket';
-import { useGameStore, useIsHost, useMyPlayer, useSettings } from '../store';
+import { useAction, useGameStore, useIsHost, useMyPlayer, useOnline, useSettings } from '../store';
+import BottomBar from './BottomBar';
+import LeaveGameButton from './LeaveGameButton';
 
 const TIMER_OPTIONS: Array<{ value: number; label: string }> = [
   { value: 30, label: '30 sec' },
@@ -15,13 +25,12 @@ export default function LobbyScreen() {
   const roomCode = useGameStore((s) => s.roomCode);
   const players = useGameStore((s) => s.room?.players ?? []);
   const hostId = useGameStore((s) => s.room?.hostId ?? null);
-  const roundsPlayed = useGameStore((s) => s.room?.roundsPlayed ?? 0);
   const settings = useSettings();
   const host = useIsHost();
   const me = useMyPlayer();
-  const canControlStart = host || roundsPlayed > 0;
 
-  const [starting, setStarting] = useState(false);
+  const online = useOnline();
+  const { pending, run } = useAction();
   const [copied, setCopied] = useState(false);
   const [confirmKickId, setConfirmKickId] = useState<string | null>(null);
 
@@ -34,21 +43,18 @@ export default function LobbyScreen() {
     });
   }, [shareUrl]);
 
-  const handleStart = () => {
-    if (starting || players.length < 2) return;
-    setStarting(true);
-    useGameStore.getState().startRound();
-    setTimeout(() => setStarting(false), 5000);
-  };
-
-  const handleLeave = () => {
-    useGameStore.getState().leaveRoom();
-  };
-
-  const canStart = players.length >= 2;
+  const connectedCount = players.filter((p) => p.connected).length;
+  const canStart = connectedCount >= 2;
+  const claim = settings ? effectiveClaimSize({ settings, playerCount: connectedCount }) : null;
+  const claimOptions = Array.from(
+    { length: maxClaimSize(connectedCount) - MIN_CLAIM_SIZE + 1 },
+    (_, i) => MIN_CLAIM_SIZE + i,
+  );
+  const updateSettings = (payload: { timerSeconds?: number; claimSize?: number | null }) =>
+    void run({ key: 'settings', event: CastlefallEvent.UpdateSettings, payload });
 
   return (
-    <div className="h-full flex flex-col p-5 gap-4 animate-fade-in overflow-y-auto max-w-xl mx-auto w-full">
+    <motion.div {...fadeInMotion} className="flex-1 flex flex-col px-5 pt-5 gap-4 max-w-xl mx-auto w-full">
       {/* Header: room code + leave */}
       <div className="flex items-start justify-between gap-3">
         <div>
@@ -62,12 +68,7 @@ export default function LobbyScreen() {
           </button>
           <div className="text-amber-400/80 text-xs mt-1 h-4">{copied ? 'Link copied!' : 'Tap code to copy link'}</div>
         </div>
-        <button
-          onClick={handleLeave}
-          className="text-gray-500 hover:text-white text-xs tracking-wider transition-colors px-3 py-1.5 border border-white/5 rounded-lg"
-        >
-          Leave
-        </button>
+        <LeaveGameButton />
       </div>
 
       {/* Player list */}
@@ -84,7 +85,6 @@ export default function LobbyScreen() {
               <span className="flex items-center gap-2 min-w-0">
                 <span className="truncate">{p.name}</span>
                 {p.id === me?.id && <span className="text-[10px] opacity-60">(you)</span>}
-                {!p.connected && <span className="text-[10px] text-red-400/70">offline</span>}
               </span>
               <span className="flex items-center gap-2 shrink-0">
                 {p.id === hostId && (
@@ -95,7 +95,7 @@ export default function LobbyScreen() {
                 {host && p.id !== hostId && (
                   <button
                     onClick={() => setConfirmKickId(p.id)}
-                    className="text-gray-500 hover:text-red-400 transition-colors text-base leading-none px-1"
+                    className="-my-2 -mr-2 flex min-h-11 min-w-11 items-center justify-center text-gray-500 hover:text-red-400 transition-colors text-lg leading-none"
                     title={`Kick ${p.name}`}
                   >
                     &times;
@@ -107,52 +107,103 @@ export default function LobbyScreen() {
         </div>
       </div>
 
-      {/* Settings (host) / display (non-host) */}
-      <div className="glass-card rounded-2xl border border-white/10 p-4">
-        <div className="text-gray-400 text-xs tracking-widest uppercase mb-1">Response timer</div>
-        <div className="text-gray-500 text-[10px] tracking-wider mb-3">
-          starts after a correct clap · other team races to guess
-        </div>
-        {host ? (
-          <select
-            value={settings?.timerSeconds ?? 60}
-            onChange={(e) => {
-              const val = parseInt(e.target.value, 10);
-              socket.emit('settings:update', { timerSeconds: val });
-            }}
-            className="bg-surface-raised text-white rounded-lg px-3 py-2 border border-white/10 w-full"
-          >
-            {TIMER_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
-        ) : (
-          <div className="text-white text-sm">
-            {TIMER_OPTIONS.find((o) => o.value === (settings?.timerSeconds ?? 60))?.label ?? 'No timer'}
+      {/* Settings: host changes them, everyone sees them */}
+      <div className="glass-card rounded-2xl border border-white/10 p-4 space-y-4">
+        <div>
+          <div className="text-gray-400 text-xs tracking-widest uppercase">Clap size</div>
+          <div className="text-gray-500 text-[11px] mb-2">
+            Teammates a clap names, counting the clapper. Auto follows the player count.
           </div>
-        )}
+          {claim && (
+            <div className="text-white text-sm mb-2">
+              <span className="font-display text-2xl castle-gold-text mr-2">{claim.value}</span>
+              {claim.auto ? 'Auto' : 'Set by host'}: clapper plus {claim.value - 1}
+            </div>
+          )}
+          {host && claim && (
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                aria-pressed={claim.auto}
+                disabled={!online || !!pending}
+                onClick={() => updateSettings({ claimSize: null })}
+                className={`min-h-11 min-w-11 px-3 rounded-xl border text-sm disabled:opacity-40 ${
+                  claim.auto
+                    ? 'border-castle-gold bg-castle-gold/20 text-white'
+                    : 'border-white/10 bg-surface-raised text-gray-300'
+                }`}
+              >
+                Auto
+              </button>
+              {claimOptions.map((n) => {
+                const chosen = !claim.auto && claim.value === n;
+                return (
+                  <button
+                    key={n}
+                    type="button"
+                    aria-pressed={chosen}
+                    disabled={!online || !!pending}
+                    onClick={() => updateSettings({ claimSize: n })}
+                    className={`min-h-11 min-w-11 px-3 rounded-xl border font-display disabled:opacity-40 ${
+                      chosen
+                        ? 'border-castle-gold bg-castle-gold/20 text-white'
+                        : 'border-white/10 bg-surface-raised text-gray-300'
+                    }`}
+                  >
+                    {n}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          {host && !claim?.auto && (
+            <div className="text-gray-500 text-[11px] mt-2">Goes back to Auto when the player count changes.</div>
+          )}
+        </div>
+
+        <div>
+          <div className="text-gray-400 text-xs tracking-widest uppercase">Guess timer</div>
+          <div className="text-gray-500 text-[11px] mb-2">
+            After a right clap, the other team must name the word before it runs out.
+          </div>
+          {host ? (
+            <select
+              value={settings?.timerSeconds ?? 60}
+              disabled={!online || !!pending}
+              onChange={(e) => updateSettings({ timerSeconds: parseInt(e.target.value, 10) })}
+              className="min-h-11 bg-surface-raised text-white rounded-lg px-3 py-2 border border-white/10 w-full disabled:opacity-40"
+            >
+              {TIMER_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <div className="text-white text-sm">
+              {TIMER_OPTIONS.find((o) => o.value === (settings?.timerSeconds ?? 60))?.label ?? 'No timer'}
+            </div>
+          )}
+        </div>
       </div>
 
-      {/* Start / waiting */}
-      <div className="mt-auto">
-        {canControlStart ? (
-          <button
-            onClick={handleStart}
-            disabled={!canStart || starting}
-            className={`w-full py-4 rounded-2xl font-display text-lg tracking-wider transition-all active:scale-[0.97]
-              ${canStart && !starting ? 'btn-success text-white' : 'bg-surface-raised text-gray-600 border border-white/5'}`}
-          >
-            {!canStart ? 'Need 2+ players' : starting ? 'Starting...' : 'Start Round'}
-          </button>
-        ) : (
-          <div className="w-full py-4 text-center text-gray-500 text-sm tracking-wider">Waiting for host...</div>
-        )}
-      </div>
+      <HowItWorks claimSize={claim?.value ?? MIN_CLAIM_SIZE} />
+
+      <BottomBar>
+        <button
+          type="button"
+          onClick={() => void run({ key: 'start', event: CastlefallEvent.StartRound })}
+          disabled={!canStart || !online || !!pending}
+          className={`w-full min-h-12 py-3 rounded-2xl font-display text-lg tracking-wider transition-all active:scale-[0.97]
+            ${canStart && online && !pending ? 'btn-success text-white' : 'bg-surface-raised text-gray-500 border border-white/5'}`}
+        >
+          {!online ? 'Reconnecting...' : !canStart ? 'Need 2+ players' : pending ? 'Dealing...' : 'Start round'}
+        </button>
+      </BottomBar>
 
       {confirmKickId && (
         <ConfirmModal
+          destructive
           title={`Kick ${players.find((p) => p.id === confirmKickId)?.name ?? 'player'}?`}
           message="They'll be removed from the keep."
           confirmLabel="Kick"
@@ -164,6 +215,31 @@ export default function LobbyScreen() {
           onCancel={() => setConfirmKickId(null)}
         />
       )}
+    </motion.div>
+  );
+}
+
+function HowItWorks({ claimSize }: { claimSize: number }) {
+  const loss = Math.abs(CASTLEFALL_POINTS.wrongClapClapper);
+  return (
+    <div className="glass-card rounded-2xl border border-white/10 p-4">
+      <div className="text-gray-400 text-xs tracking-widest uppercase mb-2">How it works</div>
+      <ol className="list-decimal pl-5 space-y-1.5 text-gray-300 text-sm">
+        <li>
+          Two secret teams. Your team shares one secret word, the other team has another. Both hide in a list of 18.
+        </li>
+        <li>Talk about the words without giving yours away. Nobody says their team or word out loud.</li>
+        <li>
+          Think you know your team? Tap I clapped, pick {claimSize - 1} {claimSize - 1 === 1 ? 'teammate' : 'teammates'}{' '}
+          in the app and lock in.
+        </li>
+        <li>Wrong: you lose {loss} points and are out for the round. Play goes on.</li>
+        <li>
+          Right: the other team gets one shot to name your word. Most of them must lock in the same word before the
+          timer runs out.
+        </li>
+        <li>Points show at the end of the round. Most points wins.</li>
+      </ol>
     </div>
   );
 }

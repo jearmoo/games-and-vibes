@@ -6,7 +6,7 @@ Follow these steps in order when creating a new game. Each step references the a
 
 - Pick a short, lowercase name (e.g., `charades`, `hivemind`, `decrypto`)
 - Package names: `@games/<name>-shared`, `@games/<name>-server`, `@games/<name>-client`
-- Pick the next available port (adtaboo=4040, so 4041+)
+- Pick the next available port: see the Deployment section of the root `CLAUDE.md` (games step by 10)
 - Subdomain: `<name>.jerpi.org`
 
 ## 2. Create Shared Types Package
@@ -17,6 +17,7 @@ Follow these steps in order when creating a new game. Each step references the a
 Create these files:
 
 ### `package.json`
+
 ```json
 {
   "name": "@games/<name>-shared",
@@ -38,17 +39,20 @@ Create these files:
 ```
 
 ### `tsconfig.json`
+
 Copy from `games/adtaboo/shared/tsconfig.json` — extends `../../../tsconfig.base.json`.
 
 ### `src/index.ts`
+
 Define all game-specific types, extending base types from `@games/server-core`:
 
 1. **Game player** — extend `BasePlayer` with game-specific fields:
+
    ```typescript
    import type { BasePlayer, BasePlayerDTO, RoomSettings } from '@games/server-core';
 
    export interface GamePlayer extends BasePlayer {
-     team: 'A' | 'B' | null;  // or whatever your game needs
+     team: 'A' | 'B' | null; // or whatever your game needs
    }
 
    export interface GamePlayerDTO extends BasePlayerDTO {
@@ -57,6 +61,7 @@ Define all game-specific types, extending base types from `@games/server-core`:
    ```
 
 2. **GamePhase** — const object + type union. Always include LOBBY and GAME_OVER:
+
    ```typescript
    export const GamePhase = {
      LOBBY: 'LOBBY',
@@ -67,6 +72,7 @@ Define all game-specific types, extending base types from `@games/server-core`:
    ```
 
 3. **Game settings** — extend `RoomSettings` from `@games/server-core`:
+
    ```typescript
    export interface MyGameSettings extends RoomSettings {
      rounds: number;
@@ -76,6 +82,7 @@ Define all game-specific types, extending base types from `@games/server-core`:
    ```
 
 4. **Game state** — the full server-side game state:
+
    ```typescript
    export interface GameState {
      phase: GamePhase;
@@ -102,7 +109,9 @@ Define all game-specific types, extending base types from `@games/server-core`:
 **Template**: `games/adtaboo/server/`
 
 ### `package.json`
+
 Key dependencies:
+
 ```json
 {
   "dependencies": {
@@ -123,6 +132,7 @@ Key dependencies:
 Scripts: `dev` (tsx watch), `build` (tsc), `start` (node dist/index.js), `test` (vitest run).
 
 ### `tsconfig.json`
+
 Copy from `games/adtaboo/server/tsconfig.json` — extends base, excludes `**/*.test.ts` from build.
 
 ### `src/<Name>Room.ts`
@@ -153,8 +163,12 @@ export class MyGameRoom extends BaseRoom<GamePlayer> {
   }
 
   override playerDTOs(): GamePlayerDTO[] {
-    return Array.from(this.players.values()).map(p => ({
-      id: p.id, name: p.name, team: p.team, connected: p.connected,
+    return this.getActivePlayers().map((p) => ({
+      // leaves out players who left or were kicked mid game
+      id: p.id,
+      name: p.name,
+      team: p.team,
+      connected: p.connected,
     }));
   }
 
@@ -166,9 +180,7 @@ export class MyGameRoom extends BaseRoom<GamePlayer> {
 
   isGameActive(): boolean {
     // Return true during gameplay phases, false in LOBBY/GAME_OVER
-    return this.game !== null &&
-      this.game.phase !== 'LOBBY' &&
-      this.game.phase !== 'GAME_OVER';
+    return this.game !== null && this.game.phase !== 'LOBBY' && this.game.phase !== 'GAME_OVER';
   }
 
   getPhase(): string | null {
@@ -182,7 +194,7 @@ export class MyGameRoom extends BaseRoom<GamePlayer> {
     };
   }
 
-  resetToLobby(): void {
+  protected onResetToLobby(): void {
     this.clearTimer();
     this.game = null;
     // ... reset any other game state
@@ -223,11 +235,13 @@ export class MyGameRoom extends BaseRoom<GamePlayer> {
 Create handler files organized by game phase:
 
 **`lobbyHandlers.ts`** — Game-specific lobby events:
+
 - `team:join` — Assign player to team (if your game uses teams)
 - `settings:update` — Validate and update game settings
 - `game:start` — Validate readiness (enough players, teams balanced, roles assigned), initialize GameState, transition to first gameplay phase
 
 **`gameHandlers.ts`** — Core gameplay events:
+
 - One event per player action
 - Always validate: playerId exists, room exists, correct phase, correct role
 - Call room methods, then emit results
@@ -266,7 +280,9 @@ createGameServer<MyGameRoom>({
   lobbyCallbacks: {
     buildGameState: (room) => {
       if (!room.game) return null;
-      return { /* game state snapshot for reconnecting players */ };
+      return {
+        /* game state snapshot for reconnecting players */
+      };
     },
     // If your game uses team socket rooms:
     onPlayerSocketJoin: (room, playerId, socket) => {
@@ -293,6 +309,7 @@ createGameServer<MyGameRoom>({
 ### `src/<Name>Room.test.ts`
 
 Test at minimum:
+
 - Game state transitions (each phase → next phase)
 - Player disconnect during each phase
 - Serialization round-trip: `MyGameRoom.fromJSON(room.toJSON())`
@@ -308,12 +325,14 @@ Use `createMockSocketContext()` from `@games/test-utils` for handler tests.
 ### Config Files
 
 Copy these from `games/adtaboo/client/`, adjusting names and ports:
+
 - `package.json` — Change name to `@games/<name>-client`, update dependencies
 - `tsconfig.json` — Same structure
-- `vite.config.ts` — Change port and proxy target to match server port
+- `vite.config.ts`: change the proxy target to match the server port, and give the client its own default dev port (5179 next; every game has a unique one so two can run at once). Add it to the `APPS` list in `scripts/dev-server.sh`
 - `postcss.config.js` — Same (tailwindcss + autoprefixer)
 - `tailwind.config.js` — Extend `@games/client-core/tailwind-preset`, add game-specific colors
 - `index.html` — Update title and set up Google Analytics (see below)
+- `public/favicon.svg`, `public/favicon.ico` (32px) and `public/apple-touch-icon.png` (180px): the game's accent color with a simple white glyph, like the other games. Link all three in `index.html` next to the `theme-color` meta, as `games/adtaboo/client/index.html` does
 
 ### Google Analytics (`index.html`)
 
@@ -322,7 +341,7 @@ Copy the gtag `<script>` block from `games/adtaboo/client/index.html` into your 
 - **`%VITE_GA_ID%`** — Vite substitutes this at build time from the `VITE_GA_ID` env var (set via `GA_MEASUREMENT_ID` Docker build arg)
 - **`game_name`** — Set this to your game's identifier in the `gtag('config', ...)` call so games are distinguishable in Google Analytics:
   ```js
-  gtag('config', id, { 'game_name': '<name>' });
+  gtag('config', id, { game_name: '<name>' });
   ```
 
 The script is a no-op when the ID is missing, so local dev works without it.
@@ -330,6 +349,7 @@ The script is a no-op when the ID is missing, so local dev works without it.
 ### `src/store.ts`
 
 Flat Zustand store. Include:
+
 - Connection state: `connected`, `error`
 - Room state: `roomCode`, `playerId`, `playerName`, `hostId`, `players`, `settings`
 - Game state: `phase`, `scores`, and game-specific fields
@@ -349,6 +369,7 @@ Use `clientLogger` from `@games/client-core` instead of `console.log/error` for 
 ### `src/socketListeners.ts`
 
 Import socket and store. Mount one listener per server event. Critical listeners:
+
 - `room:created` / `room:joined` — Save session, set initial state
 - `room:rejoined` — Full state reconstruction (handle EVERY phase)
 - `room:player-*` — Player join/leave/disconnect/reconnect
@@ -361,11 +382,12 @@ Phase-based `ScreenRouter` with `AnimatePresence`. Follow the adtaboo pattern.
 ### `src/components/`
 
 One component per screen/phase. Use the Tailwind preset classes:
+
 - `glass-card` for card surfaces
 - `btn-primary` for primary actions
 - `font-display` for headings
 - Team colors via `text-team-a` / `text-team-b`
-- Animations: `animate-slide-up`, `animate-fade-in`, `animate-score-pop`
+- Animations: Motion from `motion/react`, spreading the shared `fadeInMotion`, `slideUpMotion` and `scorePopMotion` presets from `@games/client-core`; wrap the root in `MotionConfig reducedMotion="user"`
 
 ### `src/constants.ts`
 
@@ -376,6 +398,7 @@ export const SESSION_KEY = '<name>_session';
 ## 5. Add Root Scripts
 
 In the root `package.json`, add:
+
 ```json
 {
   "scripts": {
@@ -387,6 +410,7 @@ In the root `package.json`, add:
 ## 6. Update Landing Page
 
 Add an entry to `apps/landing/src/gameRegistry.ts`:
+
 ```typescript
 {
   id: '<name>',

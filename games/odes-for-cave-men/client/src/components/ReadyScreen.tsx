@@ -1,5 +1,7 @@
-import { useGameStore, useTeamPlayers, useIsHost } from '../store';
+import { useGameStore, useTeamPlayers, useTeamName } from '../store';
 import { socket } from '../socket';
+import { motion } from 'motion/react';
+import { fadeInMotion } from '@games/client-core';
 
 export default function ReadyScreen() {
   const playerId = useGameStore((s) => s.playerId);
@@ -7,14 +9,11 @@ export default function ReadyScreen() {
   const cluerName = useGameStore((s) => s.cluerName);
   const playingTeam = useGameStore((s) => s.playingTeam);
   const round = useGameStore((s) => s.round);
-  const players = useGameStore((s) => s.players);
   const teamPlayers = useTeamPlayers(playingTeam ?? 'A');
-  const isHost = useIsHost();
+  const teamName = useTeamName(playingTeam ?? 'A');
 
+  // Only the cluer starts. For an offline cluer a teammate picks someone else below.
   const isCluer = playerId === cluerId;
-  const cluerPlayer = players.find((p) => p.id === cluerId);
-  const cluerDisconnected = cluerPlayer ? !cluerPlayer.connected : false;
-  const canStart = isCluer || (isHost && cluerDisconnected);
   const isOnPlayingTeam = teamPlayers.some((p) => p.id === playerId);
   const teamColor = playingTeam === 'A' ? 'text-amber-400' : 'text-emerald-400';
   const btnClass = playingTeam === 'A' ? 'btn-team-a' : 'btn-team-b';
@@ -24,10 +23,10 @@ export default function ReadyScreen() {
       : 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30';
 
   return (
-    <div className="h-full flex flex-col items-center justify-center p-6 gap-6 animate-fade-in">
+    <motion.div {...fadeInMotion} className="h-full flex flex-col items-center justify-center p-6 gap-6">
       <div className="text-gray-500 text-xs tracking-[0.2em] uppercase">Round {round}</div>
 
-      <div className={`font-display text-lg tracking-wider ${teamColor}`}>Team {playingTeam}</div>
+      <div className={`font-display text-lg tracking-wider ${teamColor}`}>{teamName}</div>
 
       {/* Cluer picker — visible to playing team members */}
       {isOnPlayingTeam && teamPlayers.length > 1 && (
@@ -38,8 +37,11 @@ export default function ReadyScreen() {
               <button
                 key={p.id}
                 onClick={() => socket.emit('turn:pick-cluer', { cluerId: p.id })}
-                className={`px-3 py-1.5 rounded-lg text-xs font-display tracking-wider border transition-all ${
-                  p.id === cluerId ? chipActive : 'bg-surface-raised text-gray-500 border-white/5 hover:text-white'
+                disabled={!p.connected}
+                className={`px-3 py-1.5 rounded-lg text-xs font-display tracking-wider border transition-all disabled:opacity-30 disabled:cursor-not-allowed ${
+                  p.id === cluerId
+                    ? chipActive
+                    : 'bg-surface-raised text-gray-500 border-white/5 enabled:hover:text-white'
                 }`}
               >
                 {p.name}
@@ -50,7 +52,7 @@ export default function ReadyScreen() {
         </div>
       )}
 
-      {canStart ? (
+      {isCluer ? (
         <>
           <div className="text-center">
             <div className="text-gray-400 text-sm mb-2">You're the cluer!</div>
@@ -89,6 +91,6 @@ export default function ReadyScreen() {
           <div className="text-gray-600 text-xs tracking-wider">Waiting for {cluerName} to start...</div>
         </>
       )}
-    </div>
+    </motion.div>
   );
 }

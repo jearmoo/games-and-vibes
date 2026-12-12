@@ -1,7 +1,7 @@
-node_modules
-dist
-*.tmp
-.env
-data
+**/node_modules
+**/dist
+**/*.tmp
+**/.env
+**/data
 !games/castlefall/server/data
 .git

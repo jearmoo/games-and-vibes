@@ -1,8 +1,9 @@
-import { socket, autoReconnecting, clearAutoReconnecting } from './socket';
+import { socket, autoReconnecting, clearAutoReconnecting, onReconnectExpired } from './socket';
 import { useGameStore, initialState, SESSION_KEY } from './store';
 import type { ReviewCard } from './store';
-import { clientLogger } from '@games/client-core';
+import { clientLogger, RECONNECT_EXPIRED_MESSAGE } from '@games/client-core';
 import type { WordCard, TeamId } from '@games/odes-for-cave-men-shared';
+import { playSound, noteBonkOther, shouldSuppressSelfBonk } from './sounds';
 
 function toReviewCards(cards: WordCard[]): ReviewCard[] {
   return cards.map((c) => ({ ...c, originalPoints: c.points }));
@@ -27,13 +28,22 @@ function clearSession() {
   localStorage.removeItem(SESSION_KEY);
 }
 
+// Back after more than the reconnect window: the saved session is already gone, so land on the join form for this room
+onReconnectExpired(() => {
+  const { roomCode, connected, playerName } = useGameStore.getState();
+  if (!roomCode) return;
+  useGameStore.setState({ ...initialState, connected, playerName });
+  useGameStore.getState().setError(RECONNECT_EXPIRED_MESSAGE);
+  window.history.replaceState(null, '', `/${roomCode}`);
+});
+
 // Session takeover
 socket.on('session:taken-over', () => {
   socket.disconnect();
   clearSession();
   useGameStore.setState({
     ...initialState,
-    kickReason: "Someone else joined with your name. You've been disconnected from the room.",
+    kickReason: 'You opened this room on another tab or device.',
   });
   window.history.replaceState(null, '', '/');
 });
@@ -57,7 +67,7 @@ socket.on('room:created', ({ roomCode, playerId, room }) => {
     hostId: room.hostId,
     players: room.players,
     settings: room.settings,
-    teamNames: room.teamNames ?? { A: 'Team A', B: 'Team B' },
+    teamNames: room.teamNames,
     phase: 'LOBBY',
   });
   saveSession();
@@ -71,23 +81,30 @@ socket.on('room:joined', ({ roomCode, playerId, room }) => {
     hostId: room.hostId,
     players: room.players,
     settings: room.settings,
-    teamNames: room.teamNames ?? { A: 'Team A', B: 'Team B' },
+    teamNames: room.teamNames,
     phase: room.phase || 'LOBBY',
   });
   saveSession();
   window.history.replaceState(null, '', `/${roomCode}`);
 });
 
-// Mid-game join — player needs to pick a team
-socket.on('room:mid-game-joined', ({ roomCode, playerId, room }) => {
+// Mid-game join: the player has no team yet, so the router shows the team picker
+socket.on('room:mid-game-joined', ({ roomCode, playerId, room, game }) => {
   useGameStore.setState({
     roomCode,
     playerId,
     hostId: room.hostId,
     players: room.players,
     settings: room.settings,
-    teamNames: room.teamNames ?? { A: 'Team A', B: 'Team B' },
-    phase: 'TEAM_SELECT' as any,
+    teamNames: room.teamNames,
+    phase: room.phase,
+    // The header shows the live score and playing team while the joiner picks a team
+    ...(game && {
+      round: game.round,
+      scores: game.scores,
+      playingTeam: game.playingTeam,
+      roundHistory: game.roundHistory ?? [],
+    }),
   });
   saveSession();
   window.history.replaceState(null, '', `/${roomCode}`);
@@ -101,7 +118,7 @@ socket.on('room:mid-game-ready', ({ game, room }) => {
     hostId: room.hostId,
     players: room.players,
     settings: room.settings,
-    teamNames: room.teamNames ?? { A: 'Team A', B: 'Team B' },
+    teamNames: room.teamNames,
     phase: game.phase,
     round: game.round,
     scores: game.scores,
@@ -114,10 +131,7 @@ socket.on('room:mid-game-ready', ({ game, room }) => {
   const me = room.players.find((p: { id: string }) => p.id === playerId);
   const myTeam = me?.team as TeamId | null;
 
-  if (game.phase === 'READY' && game.cluerId) {
-    const cluer = room.players.find((p: { id: string }) => p.id === game.cluerId);
-    update.cluerName = cluer?.name ?? null;
-  }
+  update.cluerName = game.cluerName;
 
   if (game.phase === 'PLAYING' && myTeam) {
     if (myTeam === game.playingTeam) {
@@ -125,10 +139,7 @@ socket.on('room:mid-game-ready', ({ game, room }) => {
     } else {
       update.role = 'opponent';
     }
-    if (playerId === game.cluerId || myTeam !== game.playingTeam) {
-      const currentWord = game.words?.[game.currentWordIndex];
-      update.currentWord = currentWord ? { word1: currentWord.word1, word3: currentWord.word3 } : null;
-    }
+    update.currentWord = game.currentWord;
     update.wordsResolved = game.currentWordIndex;
   }
 
@@ -143,7 +154,7 @@ socket.on('room:rejoined', ({ roomCode, playerId, room, game }) => {
     hostId: room.hostId,
     players: room.players,
     settings: room.settings,
-    teamNames: room.teamNames ?? { A: 'Team A', B: 'Team B' },
+    teamNames: room.teamNames,
     phase: room.phase || 'LOBBY',
   };
   if (game) {
@@ -153,15 +164,13 @@ socket.on('room:rejoined', ({ roomCode, playerId, room, game }) => {
     update.timerEnd = game.timerEnd;
     update.cluerId = game.cluerId;
     update.playingTeam = game.playingTeam;
+    update.cluerName = game.cluerName;
     if (game.roundHistory) update.roundHistory = game.roundHistory;
 
     const me = room.players.find((p: { id: string }) => p.id === playerId);
     const myTeam = me?.team as TeamId | null;
 
     if (game.phase === 'READY') {
-      // Find the cluer's name
-      const cluer = room.players.find((p: { id: string }) => p.id === game.cluerId);
-      update.cluerName = cluer?.name ?? null;
       update.role = null;
     } else if (game.phase === 'PLAYING' && myTeam) {
       if (myTeam === game.playingTeam) {
@@ -169,17 +178,11 @@ socket.on('room:rejoined', ({ roomCode, playerId, room, game }) => {
       } else {
         update.role = 'opponent';
       }
-      // Cluer and opponents see the word, guessers don't
-      if (playerId === game.cluerId || myTeam !== game.playingTeam) {
-        const currentWord = game.words?.[game.currentWordIndex];
-        update.currentWord = currentWord ? { word1: currentWord.word1, word3: currentWord.word3 } : null;
-      } else {
-        update.currentWord = null;
-      }
+      // The server sends the word only to the cluer and opponents
+      update.currentWord = game.currentWord;
       update.wordsResolved = game.currentWordIndex;
     } else if (game.phase === 'REVIEW') {
-      const resolved = game.words?.filter((w: { result: string | null }) => w.result !== null) ?? [];
-      update.reviewCards = toReviewCards(resolved);
+      update.reviewCards = toReviewCards(game.reviewCards);
       update.role = playerId === game.cluerId ? 'cluer' : null;
     }
   }
@@ -200,10 +203,9 @@ socket.on('room:player-disconnected', ({ playerId: pid }) => {
     players: s.players.map((p) => (p.id === pid ? { ...p, connected: false } : p)),
   }));
 });
-socket.on('room:player-reconnected', ({ playerId: pid }) => {
-  useGameStore.setState((s) => ({
-    players: s.players.map((p) => (p.id === pid ? { ...p, connected: true } : p)),
-  }));
+// The roster, not a patch by id: a player who left mid game and rejoins is no longer in the local list
+socket.on('room:player-reconnected', ({ players }) => {
+  useGameStore.setState({ players });
 });
 socket.on('room:host-updated', ({ hostId }) => {
   useGameStore.setState({ hostId });
@@ -269,13 +271,18 @@ socket.on('turn:started', ({ role, word, timerEnd, cluerId, playingTeam }) => {
   });
 });
 
-// Word resolved
-socket.on('word:resolved', ({ scores }) => {
+// Word resolved: the cluer hears how it scored
+socket.on('word:resolved', ({ result, points, scores }) => {
   useGameStore.setState((s) => ({
     scores,
     wordsResolved: s.wordsResolved + 1,
     currentWord: s.role === 'guesser' ? null : s.currentWord,
   }));
+  if (useGameStore.getState().role !== 'cluer') return;
+  if (result === 'correct' && points === 3) playSound('point-3');
+  else if (result === 'correct' && points === 1) playSound('point-1');
+  else if (result === 'skipped') playSound('skip');
+  else if (result === 'bonked' && !shouldSuppressSelfBonk()) playSound('bonk-self');
 });
 
 // Next word (cluer and opponents get this)
@@ -285,18 +292,23 @@ socket.on('word:next', ({ word }) => {
 
 // Bonk flash (only cluer receives this)
 socket.on('bonk:flash', () => {
+  if (useGameStore.getState().role === 'cluer') {
+    noteBonkOther();
+    playSound('bonk-other');
+  }
   useGameStore.setState({ bonkFlash: true });
   setTimeout(() => useGameStore.setState({ bonkFlash: false }), 600);
 });
 
 // Turn ended, enter review
-socket.on('turn:review', ({ cards, scores, cluerId, playingTeam }) => {
+socket.on('turn:review', ({ cards, scores, cluerId, cluerName, playingTeam }) => {
   const myId = useGameStore.getState().playerId;
   useGameStore.setState({
     phase: 'REVIEW',
     reviewCards: toReviewCards(cards),
     scores,
     cluerId,
+    cluerName,
     playingTeam,
     role: myId === cluerId ? 'cluer' : null,
     timerEnd: null,
@@ -343,7 +355,7 @@ socket.on('game:reset', ({ room }) => {
     hostId: room.hostId,
     players: room.players,
     settings: room.settings,
-    teamNames: room.teamNames ?? { A: 'Team A', B: 'Team B' },
+    teamNames: room.teamNames,
     phase: 'LOBBY',
   });
 });

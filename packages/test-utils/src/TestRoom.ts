@@ -30,7 +30,7 @@ export class TestRoom extends BaseRoom {
     return { gameActive: this.gameActive, phase: this.phase };
   }
 
-  resetToLobby(): void {
+  protected onResetToLobby(): void {
     this.gameActive = false;
     this.phase = null;
     for (const [id, player] of this.players) {
@@ -49,6 +49,7 @@ export class TestRoom extends BaseRoom {
     room.gameActive = data.gameActive ?? false;
     room.phase = data.phase ?? null;
     room.restorePlayers(data);
+    room.restoreSeatRules(data);
     return room;
   }
 }

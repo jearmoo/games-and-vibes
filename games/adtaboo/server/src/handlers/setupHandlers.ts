@@ -1,9 +1,10 @@
-import { Server } from 'socket.io';
+import type { Server, Socket } from 'socket.io';
 import type { SocketContext } from '@games/server-core';
 import { logger } from '@games/server-core';
 import type { TeamId } from '@games/adtaboo-shared';
 import { GamePhase } from '@games/adtaboo-shared';
 import { AdtabooRoom } from '../AdtabooRoom.js';
+import { maskCards } from '../buildGameState.js';
 
 export function registerSetupHandlers(ctx: SocketContext<AdtabooRoom>) {
   const { io, socket, rooms } = ctx;
@@ -26,7 +27,9 @@ export function registerSetupHandlers(ctx: SocketContext<AdtabooRoom>) {
     io.to(room.code).emit('setup:status', room.getSetupStatus());
   }
 
-  socket.on('setup:pick-clue-giver', ({ clueGiverId }: { clueGiverId: string }) => {
+  socket.on('setup:pick-clue-giver', (payload: { clueGiverId: string }) => {
+    if (typeof payload?.clueGiverId !== 'string') return;
+    const { clueGiverId } = payload;
     const playerId = ctx.getPlayerId();
     if (!playerId) return;
     const room = rooms.getRoomForPlayer(playerId);
@@ -45,15 +48,16 @@ export function registerSetupHandlers(ctx: SocketContext<AdtabooRoom>) {
     }
   });
 
-  socket.on('setup:suggest', ({ word }: { word: string }) => {
+  socket.on('setup:suggest', (payload: { word: string }) => {
+    if (typeof payload?.word !== 'string') return;
     const playerId = ctx.getPlayerId();
     if (!playerId) return;
     const room = rooms.getRoomForPlayer(playerId);
     if (!room?.game || room.game.phase !== GamePhase.PARALLEL_SETUP) return;
     const forTeam = getChallengeTarget();
-    if (!forTeam) return;
+    if (!forTeam || room.game.challenges[forTeam].ready) return;
 
-    const suggestions = room.suggestTabooWord(forTeam, word);
+    const suggestions = room.suggestTabooWord(forTeam, payload.word);
     const player = room.getPlayer(playerId);
     if (!player?.team) return;
     for (const p of room.getTeamPlayers(player.team)) {
@@ -62,30 +66,33 @@ export function registerSetupHandlers(ctx: SocketContext<AdtabooRoom>) {
     emitSetupStatus();
   });
 
-  socket.on('setup:remove', ({ word }: { word: string }) => {
+  socket.on('setup:remove', (payload: { word: string }) => {
+    if (typeof payload?.word !== 'string') return;
     const playerId = ctx.getPlayerId();
     if (!playerId) return;
     const room = rooms.getRoomForPlayer(playerId);
     if (!room?.game || room.game.phase !== GamePhase.PARALLEL_SETUP) return;
     const forTeam = getChallengeTarget();
-    if (!forTeam) return;
+    if (!forTeam || room.game.challenges[forTeam].ready) return;
     const player = room.getPlayer(playerId);
     if (!player?.team || playerId !== room.tabooMasters[player.team]) return;
 
-    const suggestions = room.removeTabooWord(forTeam, word);
+    const suggestions = room.removeTabooWord(forTeam, payload.word);
     for (const p of room.getTeamPlayers(player.team)) {
       io.to(p.socketId).emit('setup:taboo-updated', { forTeam, words: suggestions });
     }
     emitSetupStatus();
   });
 
-  socket.on('setup:refresh-word', async ({ cardIndex }: { cardIndex: number }) => {
+  socket.on('setup:refresh-word', async (payload: { cardIndex: number }) => {
+    if (!Number.isInteger(payload?.cardIndex)) return;
+    const { cardIndex } = payload;
     const playerId = ctx.getPlayerId();
     if (!playerId) return;
     const room = rooms.getRoomForPlayer(playerId);
     if (!room?.game || room.game.phase !== GamePhase.PARALLEL_SETUP) return;
     const forTeam = getChallengeTarget();
-    if (!forTeam) return;
+    if (!forTeam || room.game.challenges[forTeam].ready) return;
     const player = room.getPlayer(playerId);
     if (!player?.team || playerId !== room.tabooMasters[player.team]) return;
 
@@ -123,7 +130,7 @@ export function registerSetupHandlers(ctx: SocketContext<AdtabooRoom>) {
     }
 
     if (!room.confirmChallenge(forTeam)) {
-      socket.emit('room:error', { message: 'Need at least 1 taboo word' });
+      socket.emit('room:error', { message: `Need exactly ${room.settings.maxTabooWords} taboo words` });
       return;
     }
 
@@ -168,11 +175,11 @@ export function prepareCluingPhase(room: AdtabooRoom, team: TeamId, io: Server) 
   };
   const cards = challenge.cards.map((c) => ({ word: c.word, result: c.result }));
 
-  // Cluing team members see cards but not taboo words
+  // Only the cluer on the cluing team sees the words, and nobody there sees the taboo words
   for (const p of room.getTeamPlayers(team)) {
     io.to(p.socketId).emit('clue:start', {
       ...basePayload,
-      cards,
+      cards: p.id === challenge.clueGiverId ? cards : maskCards(cards),
       tabooWords: [],
       tabooBuzzes: {},
     });
@@ -200,4 +207,27 @@ export function emitSetupCards(room: AdtabooRoom, io: Server) {
       });
     }
   }
+}
+
+/** `io` reaches the whole room; a leaving player's socket reaches everyone but that player. */
+type RoomEmitter = Pick<Server, 'to'> | Pick<Socket, 'to'>;
+
+/** Announces the TMs. A TM who takes over mid turn also gets the taboo words to buzz. */
+export function broadcastTabooMasters({ room, emitter }: { room: AdtabooRoom; emitter: RoomEmitter }) {
+  emitter.to(room.code).emit('taboo-master:updated', { tabooMasters: room.tabooMasters });
+  if (!room.game || (room.game.phase !== GamePhase.CLUING_A && room.game.phase !== GamePhase.CLUING_B)) return;
+  const cluingTeam = room.getCluingTeam()!;
+  const watcherId = room.tabooMasters[room.getOpposingTeam(cluingTeam)];
+  const watcher = watcherId ? room.getPlayer(watcherId) : undefined;
+  if (!watcher) return;
+  const challenge = room.game.challenges[cluingTeam];
+  emitter.to(watcher.socketId).emit('clue:start', {
+    clueGiverId: challenge.clueGiverId,
+    timerEnd: room.game.timerEnd,
+    phase: room.game.phase,
+    team: cluingTeam,
+    cards: challenge.cards.map((c) => ({ word: c.word, result: c.result })),
+    tabooWords: challenge.tabooWords,
+    tabooBuzzes: challenge.tabooBuzzes,
+  });
 }

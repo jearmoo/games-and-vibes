@@ -1,5 +1,7 @@
 import { useCompStore } from '../../compStore';
 import RoundCard from './RoundCard';
+import { motion } from 'motion/react';
+import { slideUpMotion } from '@games/client-core';
 
 export default function CompHistoryPanel({ onClose }: { onClose: () => void }) {
   const roundHistory = useCompStore((s) => s.roundHistory);
@@ -13,8 +15,9 @@ export default function CompHistoryPanel({ onClose }: { onClose: () => void }) {
       onClick={onClose}
     >
       <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" />
-      <div
-        className="relative glass-card rounded-2xl border border-white/10 w-full max-w-md max-h-[85vh] overflow-hidden flex flex-col animate-slide-up"
+      <motion.div
+        {...slideUpMotion}
+        className="relative glass-card rounded-2xl border border-white/10 w-full max-w-md max-h-[85vh] overflow-hidden flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -47,7 +50,7 @@ export default function CompHistoryPanel({ onClose }: { onClose: () => void }) {
               ))
           )}
         </div>
-      </div>
+      </motion.div>
     </div>
   );
 }

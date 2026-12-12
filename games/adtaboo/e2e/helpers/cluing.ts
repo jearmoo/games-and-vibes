@@ -25,9 +25,10 @@ export async function undoCorrect(page: Page) {
   await page.waitForTimeout(300);
 }
 
-/** Click "End Turn" (clue-giver only) */
+/** Click "End Turn" and confirm it (clue-giver only) */
 export async function endTurn(page: Page) {
   await page.getByTestId('clue-end-turn-button').click();
+  await page.getByTestId('confirm-modal-confirm').click();
 }
 
 /** Buzz a taboo word by name (taboo master only) */
@@ -51,9 +52,7 @@ export async function lockInReview(page: Page) {
 
 /** Wait for scoring/round result screen */
 export async function waitForScoring(page: Page) {
-  await expect(
-    page.getByText('Complete').or(page.getByText('Game Over')),
-  ).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText('Complete').or(page.getByText('Game Over'))).toBeVisible({ timeout: 15_000 });
 }
 
 /** Wait for game over screen */
@@ -61,19 +60,12 @@ export async function waitForGameOver(page: Page) {
   await expect(page.getByText(/Wins!|Tie/)).toBeVisible({ timeout: 60_000 });
 }
 
-/** Click "Next Round" (host only) */
+/** Click "Next Round" (any player) */
 export async function nextRound(page: Page) {
   await page.getByTestId('scoring-next-round-button').click();
 }
 
-/** Click "Play Again" */
+/** Click "Play Again" (game over screen only) */
 export async function playAgain(page: Page) {
-  // Could be on scoring screen or game over screen
-  const scoringBtn = page.getByTestId('scoring-play-again-button');
-  const gameOverBtn = page.getByTestId('game-over-play-again-button');
-  if (await scoringBtn.isVisible()) {
-    await scoringBtn.click();
-  } else {
-    await gameOverBtn.click();
-  }
+  await page.getByTestId('game-over-play-again-button').click();
 }

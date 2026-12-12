@@ -2,19 +2,22 @@ import { Socket } from 'socket.io';
 import { SocketContext } from './socketContext.js';
 import { BaseRoom } from './BaseRoom.js';
 import { logger } from './logger.js';
+import type { LobbyCallbacks } from './lobbyHandlers.js';
 
 export interface ConnectionCallbacks<T extends BaseRoom> {
   /** Called when a player disconnects during an active game. Use for game-specific cleanup. */
   onPlayerDisconnect?: (room: T, playerId: string, io: SocketContext<T>['io']) => void;
-  /** Called when host needs reassignment. Return new host id or undefined. */
-  onHostReassign?: (room: T, oldHostId: string) => string | undefined;
   /** Called before a player leaves, for cleaning up extra socket rooms (e.g., team rooms). */
   onBeforePlayerLeave?: (room: T, playerId: string, socket: Socket) => void;
 }
 
+/** Leave runs the game's kick callback too: a Leave is a player removing themself, the same departure a kick is. */
+type ConnectionHandlerCallbacks<T extends BaseRoom> = ConnectionCallbacks<T> &
+  Pick<LobbyCallbacks<T>, 'onPlayerKicked'>;
+
 export function registerConnectionHandlers<T extends BaseRoom>(
   ctx: SocketContext<T>,
-  callbacks?: ConnectionCallbacks<T>,
+  callbacks?: ConnectionHandlerCallbacks<T>,
 ) {
   const { io, socket, rooms } = ctx;
 
@@ -44,23 +47,22 @@ export function registerConnectionHandlers<T extends BaseRoom>(
       callbacks.onPlayerDisconnect(room, playerId, io);
     }
 
-    // Host reassignment
-    if (room.hostId === playerId) {
-      const newHost = Array.from(room.players.values()).find((p) => p.connected && p.id !== playerId);
-      if (newHost) {
-        room.hostId = newHost.id;
-        io.to(room.code).emit('room:host-updated', { hostId: newHost.id });
-        logger.info('conn', 'Host auto-reassigned', {
-          room: room.code,
-          oldHost: player.name,
-          newHost: newHost.name,
-        });
-      }
-    }
+    if (room.hostId !== playerId) return;
+    const newHost = handHostToConnectedPlayer(room);
+    if (!newHost) return;
+    io.to(room.code).emit('room:host-updated', { hostId: newHost.id });
+    logger.info('conn', 'Host auto-reassigned', { room: room.code, oldHost: player.name, newHost: newHost.name });
   });
 }
 
-function handleLeave<T extends BaseRoom>(ctx: SocketContext<T>, callbacks?: ConnectionCallbacks<T>) {
+/** Moves host to the first connected, non removed player. Returns that player, or undefined if nobody is connected. */
+function handHostToConnectedPlayer(room: BaseRoom) {
+  const next = room.getActivePlayers().find((p) => p.connected);
+  if (next) room.handOffHost(next.id);
+  return next;
+}
+
+function handleLeave<T extends BaseRoom>(ctx: SocketContext<T>, callbacks?: ConnectionHandlerCallbacks<T>) {
   const { io, socket, rooms } = ctx;
   const playerId = ctx.getPlayerId();
   if (!playerId) return;
@@ -69,25 +71,25 @@ function handleLeave<T extends BaseRoom>(ctx: SocketContext<T>, callbacks?: Conn
   callbacks?.onBeforePlayerLeave?.(room, playerId, socket);
   socket.leave(room.code);
   room.removePlayer(playerId);
+  ctx.setPlayerId(null);
   const softRemoved = !!room.getPlayer(playerId);
   if (!softRemoved) {
     rooms.untrackPlayer(playerId);
   }
 
-  const activePlayers = room.getActivePlayers();
-  if (activePlayers.length === 0) {
+  if (room.getActivePlayers().length === 0) {
     rooms.deleteRoom(room.code);
     logger.info('room', 'Room deleted (empty)', { room: room.code });
-  } else if (!softRemoved) {
-    if (room.hostId === playerId) {
-      const nextHost = activePlayers.find((p) => p.connected);
-      if (nextHost) room.hostId = nextHost.id;
-    }
-    io.to(room.code).emit('room:player-left', {
-      playerId,
-      hostId: room.hostId,
-      players: room.playerDTOs(),
-    });
+    return;
   }
-  ctx.setPlayerId(null);
+
+  // Mid game the leaver is only soft removed, so without this a leaving host would keep host for good
+  if (room.hostId === playerId) handHostToConnectedPlayer(room);
+  callbacks?.onPlayerKicked?.(room, playerId, io);
+  // Same broadcast as a kick: hostId carries any host change, players shows a soft removed leaver as not connected
+  io.to(room.code).emit('room:player-left', {
+    playerId,
+    hostId: room.hostId,
+    players: room.playerDTOs(),
+  });
 }

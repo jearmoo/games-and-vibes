@@ -1,4 +1,4 @@
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback } from 'react';
 import { motion, useMotionValue, useTransform, animate, type PanInfo } from 'motion/react';
 import type { SwipeCardProps, SwipeZoneMapping, SwipeDirection } from './types.js';
 import SwipeHints from './SwipeHints.js';
@@ -63,7 +63,6 @@ export default function SwipeCard({
   zones,
   hints,
   onSwipe,
-  onTap,
   locked = false,
   exitStyle = 'flyout',
   widthClass = 'w-52',
@@ -77,7 +76,6 @@ export default function SwipeCard({
   const [activeDirection, setActiveDirection] = useState<SwipeDirection | null>(null);
   const [activeZoneMapping, setActiveZoneMapping] = useState<SwipeZoneMapping | null>(null);
   const [exiting, setExiting] = useState(false);
-  const isDraggingRef = useRef(false);
 
   const x = useMotionValue(0);
   const y = useMotionValue(0);
@@ -134,33 +132,8 @@ export default function SwipeCard({
         setActiveZoneMapping(null);
         setActiveDirection(null);
       }
-      setTimeout(() => {
-        isDraggingRef.current = false;
-      }, 50);
     },
     [zones, dragAxis, fireExit],
-  );
-
-  const handleClick = useCallback(
-    (e: React.MouseEvent) => {
-      if (isDraggingRef.current || !onTap || exiting || locked) return;
-      const rect = e.currentTarget.getBoundingClientRect();
-      const clientX = e.clientX;
-      const side = clientX - rect.left > rect.width / 2 ? 'right' : 'left';
-      onTap(side);
-    },
-    [onTap, exiting, locked],
-  );
-
-  const handleTouchEnd = useCallback(
-    (e: React.TouchEvent) => {
-      if (isDraggingRef.current || !onTap || exiting || locked) return;
-      const rect = e.currentTarget.getBoundingClientRect();
-      const clientX = e.changedTouches[0].clientX;
-      const side = clientX - rect.left > rect.width / 2 ? 'right' : 'left';
-      onTap(side);
-    },
-    [onTap, exiting, locked],
   );
 
   const zone = activeZoneMapping?.zone ?? null;
@@ -184,17 +157,12 @@ export default function SwipeCard({
         drag={!exiting && !locked ? (dragAxis === 'x' ? 'x' : true) : false}
         dragElastic={dragElastic}
         dragConstraints={{ top: 0, bottom: 0, left: 0, right: 0 }}
-        onDragStart={() => {
-          isDraggingRef.current = true;
-        }}
         onDrag={handleDrag}
         onDragEnd={handleDragEnd}
         style={{ x, y, rotate, boxShadow: zone?.glowShadow ?? DEFAULT_NEUTRAL.glowShadow }}
         animate={springExitAnim}
         transition={{ type: 'spring', damping: 20, stiffness: 200 }}
         className={`relative touch-none select-none z-10 ${widthClass} ${locked || exiting ? 'pointer-events-none' : 'cursor-grab active:cursor-grabbing'} ${className}`}
-        onClick={handleClick}
-        onTouchEnd={onTap ? handleTouchEnd : undefined}
       >
         <div
           className="w-full rounded-2xl overflow-hidden transition-colors duration-150"
@@ -212,24 +180,22 @@ export default function SwipeCard({
         </div>
 
         {/* Zone label overlay */}
-        {renderZoneLabel ? (
-          renderZoneLabel(zone, activeDirection)
-        ) : (
-          isActive && (
-            <motion.div
-              initial={{ scale: 0.5, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              className="absolute inset-0 flex items-center justify-center pointer-events-none z-20"
-            >
-              <div
-                className={`font-display text-5xl tracking-wider ${zone!.labelColor} drop-shadow-lg`}
-                style={{ textShadow: zone!.labelTextShadow }}
+        {renderZoneLabel
+          ? renderZoneLabel(zone, activeDirection)
+          : isActive && (
+              <motion.div
+                initial={{ scale: 0.5, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                className="absolute inset-0 flex items-center justify-center pointer-events-none z-20"
               >
-                {zone!.label}
-              </div>
-            </motion.div>
-          )
-        )}
+                <div
+                  className={`font-display text-5xl tracking-wider ${zone!.labelColor} drop-shadow-lg`}
+                  style={{ textShadow: zone!.labelTextShadow }}
+                >
+                  {zone!.label}
+                </div>
+              </motion.div>
+            )}
       </motion.div>
     </div>
   );

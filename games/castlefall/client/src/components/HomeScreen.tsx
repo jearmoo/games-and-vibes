@@ -1,12 +1,20 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { motion } from 'motion/react';
+import { fadeInMotion, slideUpMotion } from '@games/client-core';
 import { useGameStore, getRoomCodeFromUrl } from '../store';
 
 export default function HomeScreen() {
   const urlCode = getRoomCodeFromUrl();
-  const [name, setName] = useState('');
+  const error = useGameStore((s) => s.error);
+  const [name, setName] = useState(() => useGameStore.getState().playerName);
   const [joinCode, setJoinCode] = useState(urlCode || '');
   const [mode, setMode] = useState<'menu' | 'join'>(urlCode ? 'join' : 'menu');
   const [loading, setLoading] = useState(false);
+
+  // A refused join (name taken, kicked until the lobby) answers right away, so free the button for another try
+  useEffect(() => {
+    if (error) setLoading(false);
+  }, [error]);
 
   const handleCreate = () => {
     if (!name.trim() || loading) return;
@@ -25,7 +33,7 @@ export default function HomeScreen() {
   };
 
   return (
-    <div className="h-full flex flex-col items-center justify-center p-6 gap-10 animate-fade-in">
+    <motion.div {...fadeInMotion} className="h-full flex flex-col items-center justify-center p-6 gap-10">
       <div className="fixed inset-0 pointer-events-none">
         <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[600px] h-[400px] bg-amber-600/10 rounded-full blur-[120px]" />
       </div>
@@ -41,6 +49,11 @@ export default function HomeScreen() {
       </div>
 
       <div className="w-full max-w-xs space-y-4 relative z-10">
+        {error && (
+          <p role="alert" className="text-red-300 text-sm text-center leading-snug">
+            {error}
+          </p>
+        )}
         <input
           type="text"
           placeholder="Your name"
@@ -57,7 +70,7 @@ export default function HomeScreen() {
         />
 
         {mode === 'menu' ? (
-          <div className="space-y-3 animate-slide-up">
+          <motion.div {...slideUpMotion} className="space-y-3">
             <button
               onClick={handleCreate}
               disabled={!name.trim() || loading}
@@ -72,9 +85,9 @@ export default function HomeScreen() {
             >
               Join Room
             </button>
-          </div>
+          </motion.div>
         ) : (
-          <div className="space-y-3 animate-slide-up">
+          <motion.div {...slideUpMotion} className="space-y-3">
             <input
               type="text"
               placeholder="CODE"
@@ -102,9 +115,9 @@ export default function HomeScreen() {
                 Back
               </button>
             )}
-          </div>
+          </motion.div>
         )}
       </div>
-    </div>
+    </motion.div>
   );
 }

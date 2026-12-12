@@ -1,7 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { socket } from '../socket';
 import { useGameStore, getRoomCodeFromUrl } from '../store';
 import { useCompStore } from '../compStore';
+import { motion } from 'motion/react';
+import { fadeInMotion, slideUpMotion } from '@games/client-core';
 
 export default function HomeScreen() {
   const urlCode = getRoomCodeFromUrl();
@@ -9,10 +11,24 @@ export default function HomeScreen() {
   const [joinCode, setJoinCode] = useState(urlCode || '');
   const [mode, setMode] = useState<'menu' | 'join'>(urlCode ? 'join' : 'menu');
   const [loading, setLoading] = useState(false);
+  // A join error (name taken, kicked until the lobby, disconnected too long) stays under the form until the next try
+  const error = useGameStore((s) => s.error);
+  const [shownError, setShownError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!error) return;
+    setShownError(error);
+    setLoading(false);
+  }, [error]);
+
+  const startRequest = () => {
+    useGameStore.getState().setError(null);
+    setShownError(null);
+    setLoading(true);
+  };
 
   const handleCreate = () => {
     if (!name.trim() || loading) return;
-    setLoading(true);
+    startRequest();
     useGameStore.getState().setPlayerName(name.trim());
     socket.emit('room:create', { playerName: name.trim() });
     setTimeout(() => setLoading(false), 5000);
@@ -20,14 +36,14 @@ export default function HomeScreen() {
 
   const handleJoin = () => {
     if (!name.trim() || !joinCode.trim() || loading) return;
-    setLoading(true);
+    startRequest();
     useGameStore.getState().setPlayerName(name.trim());
     socket.emit('room:join', { roomCode: joinCode.trim().toUpperCase(), playerName: name.trim() });
     setTimeout(() => setLoading(false), 5000);
   };
 
   return (
-    <div className="h-full flex flex-col items-center justify-center p-6 gap-10 animate-fade-in">
+    <motion.div {...fadeInMotion} className="min-h-full flex flex-col items-center justify-center p-6 gap-10">
       <div className="fixed inset-0 pointer-events-none">
         <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[600px] h-[400px] bg-amber-600/10 rounded-full blur-[120px]" />
       </div>
@@ -59,7 +75,7 @@ export default function HomeScreen() {
         />
 
         {mode === 'menu' ? (
-          <div className="space-y-3 animate-slide-up">
+          <motion.div {...slideUpMotion} className="space-y-3">
             <button
               onClick={handleCreate}
               disabled={!name.trim() || loading}
@@ -84,9 +100,9 @@ export default function HomeScreen() {
             >
               Pass the Phone
             </button>
-          </div>
+          </motion.div>
         ) : (
-          <div className="space-y-3 animate-slide-up">
+          <motion.div {...slideUpMotion} className="space-y-3">
             <input
               type="text"
               placeholder="CODE"
@@ -114,9 +130,15 @@ export default function HomeScreen() {
                 Back
               </button>
             )}
-          </div>
+          </motion.div>
+        )}
+
+        {shownError && (
+          <p role="alert" className="text-red-400 text-sm text-center leading-snug">
+            {shownError}
+          </p>
         )}
       </div>
-    </div>
+    </motion.div>
   );
 }

@@ -14,6 +14,7 @@ interface MetricsData {
     gamesStarted: number;
     gamesCompleted: number;
     playersJoined: number;
+    handlerErrors: number;
   };
   daily: Record<string, DailyBucket>;
 }
@@ -24,7 +25,7 @@ function emptyBucket(): DailyBucket {
 
 function defaultMetrics(): MetricsData {
   return {
-    totals: { roomsCreated: 0, gamesStarted: 0, gamesCompleted: 0, playersJoined: 0 },
+    totals: { roomsCreated: 0, gamesStarted: 0, gamesCompleted: 0, playersJoined: 0, handlerErrors: 0 },
     daily: {},
   };
 }
@@ -69,6 +70,11 @@ export class MetricsCollector {
   playerJoined(): void {
     this.data.totals.playersJoined++;
     this.ensureDay().players++;
+  }
+
+  /** A socket handler threw or rejected (see guardSocketHandlers). Totals only: it is an alarm, not a trend. */
+  handlerFailed(): void {
+    this.data.totals.handlerErrors++;
   }
 
   getStats(opts: { days?: number; connections?: number; activePlayers?: number; activeRooms?: number } = {}): object {

@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import { useGameStore, useMyPlayer, useTeamPlayers, useTeamName } from '../store';
 import { socket } from '../socket';
+import { motion } from 'motion/react';
+import { fadeInMotion } from '@games/client-core';
 
 export default function ParallelSetupScreen() {
   const [input, setInput] = useState('');
   const [refreshingIdx, setRefreshingIdx] = useState<number | null>(null);
-  const [showWords, setShowWords] = useState(false);
+  const [showSwap, setShowSwap] = useState(false);
   const me = useMyPlayer();
   const myTeam = me?.team;
   const opposingTeam = myTeam === 'A' ? 'B' : 'A';
@@ -17,7 +19,6 @@ export default function ParallelSetupScreen() {
   const setupStatus = useGameStore((s) => s.setupStatus);
   const tabooMasters = useGameStore((s) => s.tabooMasters);
   const settings = useGameStore((s) => s.settings);
-  const round = useGameStore((s) => s.round);
 
   const isTM = me?.id === tabooMasters[myTeam!];
   const teamPlayers = useTeamPlayers(myTeam || 'A');
@@ -48,19 +49,10 @@ export default function ParallelSetupScreen() {
   const otherReady = challengeForMyTeam?.ready ?? false;
 
   return (
-    <div className="h-full flex flex-col animate-fade-in overflow-y-auto">
-      {/* Compact header bar */}
-      <div className="flex items-center justify-between px-3 py-2 border-b border-white/5 shrink-0 bg-surface-card/50">
-        <div className="text-[10px] uppercase tracking-[0.2em] text-gray-400">
-          R{round}
-          {settings.rounds !== null ? `/${settings.rounds}` : ''}
-        </div>
-        <div className="font-display text-sm text-white tracking-wider">Setup</div>
-        <OtherTeamBadge ready={otherReady} />
-      </div>
-
+    <motion.div {...fadeInMotion} className="h-full flex flex-col overflow-y-auto page-scroll-on-short">
+      {/* Round and phase live in the one row ScoreBoard header; only the other team's status stays here */}
       {/* Scrollable content */}
-      <div className="flex-1 overflow-y-auto p-3 space-y-2">
+      <div className="flex-1 overflow-y-auto p-3 space-y-2 list-scroll-on-tall">
         {/* Clue-giver — inline row */}
         <div className="flex items-center gap-2 min-h-[32px]">
           <span className="text-[10px] uppercase tracking-wider text-gray-500 shrink-0">Cluer</span>
@@ -69,8 +61,8 @@ export default function ParallelSetupScreen() {
               <span className="text-emerald-400 font-semibold text-sm truncate">{clueGiverName}</span>
               {isTM && !isLocked && (
                 <button
-                  onClick={() => setShowWords(!showWords)}
-                  className="text-[9px] text-gray-500 hover:text-white transition-colors shrink-0"
+                  onClick={() => setShowSwap(!showSwap)}
+                  className="text-[9px] text-gray-500 hover:text-white transition-colors shrink-0 p-3 -m-3"
                 >
                   swap
                 </button>
@@ -95,11 +87,14 @@ export default function ParallelSetupScreen() {
           ) : (
             <span className="text-gray-500 text-xs">TM {tmName ?? '...'} picking...</span>
           )}
+          <span className="ml-auto shrink-0">
+            <OtherTeamBadge ready={otherReady} />
+          </span>
         </div>
 
         {/* Swap cluer (shown on tap) */}
-        {isTM && !isLocked && clueGiverName && showWords && (
-          <div className="flex flex-wrap gap-1 pl-10 animate-fade-in">
+        {isTM && !isLocked && clueGiverName && showSwap && (
+          <motion.div {...fadeInMotion} className="flex flex-wrap gap-1 pl-10">
             {teamPlayers
               .filter((p) => p.id !== ownClueGiverId && p.connected)
               .map((p) => (
@@ -107,14 +102,14 @@ export default function ParallelSetupScreen() {
                   key={p.id}
                   onClick={() => {
                     socket.emit('setup:pick-clue-giver', { clueGiverId: p.id });
-                    setShowWords(false);
+                    setShowSwap(false);
                   }}
                   className="text-[10px] text-gray-400 hover:text-white px-2 py-1 bg-surface-raised rounded-lg transition-colors"
                 >
                   {p.name}
                 </button>
               ))}
-          </div>
+          </motion.div>
         )}
 
         {/* Words — collapsible */}
@@ -173,7 +168,7 @@ export default function ParallelSetupScreen() {
               {isTM && !isLocked && (
                 <button
                   onClick={() => socket.emit('setup:remove', { word })}
-                  className="text-team-b-glow/50 hover:text-white text-[10px] leading-none"
+                  className="text-team-b-glow/50 hover:text-white text-[10px] leading-none p-2 -m-2"
                 >
                   &times;
                 </button>
@@ -228,7 +223,7 @@ export default function ParallelSetupScreen() {
           </div>
         )}
       </div>
-    </div>
+    </motion.div>
   );
 }
 
@@ -302,7 +297,7 @@ function WordsSection({
                         onRefresh(i);
                       }}
                       disabled={refreshingIdx !== null || isLocked}
-                      className={`text-[10px] transition-colors ${
+                      className={`text-[10px] p-2 -m-2 transition-colors ${
                         refreshingIdx === i ? 'text-accent animate-spin' : 'text-gray-600 hover:text-accent'
                       } disabled:opacity-50`}
                     >

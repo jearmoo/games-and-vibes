@@ -1,0 +1,25 @@
+{
+  "name": "@games/interference-server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "mkdir -p data && PORT=4090 ROOMS_PATH=./data/rooms.json METRICS_PATH=./data/metrics.json tsx watch src/index.ts",
+    "build": "tsc && cp src/words/*.json dist/words/",
+    "start": "node dist/index.js",
+    "test": "vitest run --passWithNoTests",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@games/interference-shared": "workspace:*",
+    "@games/server-core": "workspace:*",
+    "socket.io": "^4.8.0"
+  },
+  "devDependencies": {
+    "@games/test-utils": "workspace:*",
+    "@types/node": "^22.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0",
+    "vitest": "^2.1.0"
+  }
+}

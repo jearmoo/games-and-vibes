@@ -1,17 +1,16 @@
-export { createSocket } from './socket.js';
-export type { SocketOptions } from './socket.js';
-export { saveSession, loadSession, clearSession } from './sessionStore.js';
-export type { SessionData } from './sessionStore.js';
+export { createSocket, RECONNECT_EXPIRED_MESSAGE } from './socket.js';
+export { saveSession, clearSession } from './sessionStore.js';
 export { default as Timer } from './components/Timer.js';
 export { default as ReconnectBanner } from './components/ReconnectBanner.js';
 export { default as ErrorToast } from './components/ErrorToast.js';
 export { default as KickedScreen } from './components/KickedScreen.js';
 export { clientLogger } from './clientLogger.js';
 export { default as ConfirmModal } from './components/ConfirmModal.js';
-export type { ConfirmModalProps } from './components/ConfirmModal.js';
+export { fadeInMotion, slideUpMotion, scorePopMotion, timerUrgencyVariants, timerUrgency } from './motionPresets.js';
+export type { TimerUrgency } from './motionPresets.js';
 export { leaveRoom } from './leaveRoom.js';
-export type { LeaveRoomOptions } from './leaveRoom.js';
-export { SwipeCard, SwipeHints, ActionButtonBar } from './swipe/index.js';
+export { useWakeLock } from './hooks/wakeLock.js';
+export { SwipeCard, ActionButtonBar } from './swipe/index.js';
 export type {
   SwipeZone,
   SwipeDirection,

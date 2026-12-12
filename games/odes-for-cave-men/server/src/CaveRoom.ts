@@ -10,6 +10,7 @@ import {
   type CaveRoomDTO,
   type CaveRoundArchiveEntry,
   type CaveTurnData,
+  BONK_COOLDOWN_MS,
 } from '@games/odes-for-cave-men-shared';
 import { getRandomWords, TOTAL_WORD_COUNT } from './words/index.js';
 
@@ -21,6 +22,8 @@ export class CaveRoom extends BaseRoom<CavePlayer> {
   /** Indices of words already used in this room (persists across games) */
   usedWordIndices: Set<number> = new Set();
 
+  /** Last accepted BONK per player, in memory only: a restart forgets it, which costs one extra flash at most. */
+  private lastBonkAt = new Map<string, number>();
   private timer: ReturnType<typeof setTimeout> | null = null;
   private onTimerExpired: (() => void) | null = null;
 
@@ -42,7 +45,7 @@ export class CaveRoom extends BaseRoom<CavePlayer> {
   }
 
   override playerDTOs(): CavePlayerDTO[] {
-    return Array.from(this.players.values()).map((p) => ({
+    return this.getActivePlayers().map((p) => ({
       id: p.id,
       name: p.name,
       team: p.team,
@@ -65,6 +68,7 @@ export class CaveRoom extends BaseRoom<CavePlayer> {
         disconnectedAt: p.disconnectedAt,
         removed: p.removed,
       })),
+      ...this.serializeSeatRules(),
       ...this.serializeGameState(),
     };
   }
@@ -111,7 +115,7 @@ export class CaveRoom extends BaseRoom<CavePlayer> {
     this.onTimerExpired = null;
   }
 
-  resetToLobby(): void {
+  protected onResetToLobby(): void {
     for (const [id, player] of this.players) {
       if (player.removed) this.players.delete(id);
     }
@@ -140,8 +144,8 @@ export class CaveRoom extends BaseRoom<CavePlayer> {
   canStart(): { ok: boolean; reason?: string } {
     const teamA = this.getTeamPlayers('A');
     const teamB = this.getTeamPlayers('B');
-    if (teamA.length < 2) return { ok: false, reason: 'Team A needs at least 2 players' };
-    if (teamB.length < 2) return { ok: false, reason: 'Team B needs at least 2 players' };
+    if (teamA.length < 2) return { ok: false, reason: `${this.teamNames.A} needs at least 2 players` };
+    if (teamB.length < 2) return { ok: false, reason: `${this.teamNames.B} needs at least 2 players` };
     return { ok: true };
   }
 
@@ -208,6 +212,20 @@ export class CaveRoom extends BaseRoom<CavePlayer> {
     this.timer = setTimeout(() => {
       this.onTimerExpired?.();
     }, remainingMs);
+  }
+
+  /** Name of the current cluer, kept for one who left mid turn so review can still say whose turn it was. */
+  cluerName(): string | null {
+    if (!this.game?.cluerId) return null;
+    return this.getPlayer(this.game.cluerId)?.name ?? null;
+  }
+
+  /** Records a BONK unless this player's last one was under BONK_COOLDOWN_MS ago. Returns whether it counts. */
+  takeBonk({ playerId, now }: { playerId: string; now: number }): boolean {
+    const last = this.lastBonkAt.get(playerId);
+    if (last !== undefined && now - last < BONK_COOLDOWN_MS) return false;
+    this.lastBonkAt.set(playerId, now);
+    return true;
   }
 
   getCurrentWord(): WordCard | null {
@@ -345,6 +363,29 @@ export class CaveRoom extends BaseRoom<CavePlayer> {
     }
   }
 
+  /** Game snapshot for one player: the current word only for the cluer and opponents, never unplayed cards. */
+  gameStateFor(playerId: string) {
+    if (!this.game) return null;
+    const { game } = this;
+    const team = this.getPlayer(playerId)?.team;
+    const seesWord =
+      game.phase === GamePhase.PLAYING && !!team && (playerId === game.cluerId || team !== game.playingTeam);
+    const word = seesWord ? this.getCurrentWord() : null;
+    return {
+      phase: game.phase,
+      round: game.round,
+      scores: game.scores,
+      playingTeam: game.playingTeam,
+      cluerId: game.cluerId,
+      cluerName: this.cluerName(),
+      currentWordIndex: game.currentWordIndex,
+      currentWord: word ? { word1: word.word1, word3: word.word3 } : null,
+      reviewCards: game.phase === GamePhase.REVIEW ? this.getResolvedCards() : [],
+      timerEnd: game.timerEnd,
+      roundHistory: this.roundHistory,
+    };
+  }
+
   getRoundHistory(): CaveRoundArchiveEntry[] {
     return this.roundHistory;
   }
@@ -368,6 +409,7 @@ export class CaveRoom extends BaseRoom<CavePlayer> {
     room.roundHistory = data.roundHistory ?? [];
     room.usedWordIndices = new Set(data.usedWordIndices ?? []);
     room.restorePlayers(data);
+    room.restoreSeatRules(data);
     return room;
   }
 }

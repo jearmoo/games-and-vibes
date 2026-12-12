@@ -1,4 +1,6 @@
 import { useGameStore, useTeamName, type RoundArchiveEntry, type TeamRoundData } from '../store';
+import { motion } from 'motion/react';
+import { slideUpMotion } from '@games/client-core';
 
 export default function HistoryPanel({ onClose }: { onClose: () => void }) {
   const roundHistory = useGameStore((s) => s.roundHistory);
@@ -12,8 +14,9 @@ export default function HistoryPanel({ onClose }: { onClose: () => void }) {
       onClick={onClose}
     >
       <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" />
-      <div
-        className="relative glass-card rounded-2xl border border-white/10 w-full max-w-md max-h-[85vh] overflow-hidden flex flex-col animate-slide-up"
+      <motion.div
+        {...slideUpMotion}
+        className="relative glass-card rounded-2xl border border-white/10 w-full max-w-md max-h-[85vh] overflow-hidden flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -41,7 +44,7 @@ export default function HistoryPanel({ onClose }: { onClose: () => void }) {
             [...roundHistory].reverse().map((entry) => <RoundCard key={entry.round} entry={entry} />)
           )}
         </div>
-      </div>
+      </motion.div>
     </div>
   );
 }

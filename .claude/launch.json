@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "interference",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["run", "dev:interference"],
+      "port": 5176
+    },
+    {
+      "name": "castlefall",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["run", "dev:castlefall"],
+      "port": 5178
+    }
+  ]
+}

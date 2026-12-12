@@ -10,19 +10,22 @@ Start a game's development server (backend + frontend) on custom ports for local
 ## Quick Start
 
 ```bash
-# Start adtaboo on port 5174
-./scripts/dev-server.sh adtaboo 5174
+# Start adtaboo on port 5180
+./scripts/dev-server.sh adtaboo 5180
 
-# Start odes on port 5175
-./scripts/dev-server.sh cave 5175
+# Start odes on its own default dev port (5177)
+./scripts/dev-server.sh cave
 
-# Start charades (default port 5174)
-./scripts/dev-server.sh charades
+# Start the landing page (client only, port 3000)
+./scripts/dev-server.sh landing
 ```
 
+Names: `adtaboo`, `charades`, `tworooms`, `interference`, `cave` (or `odes`), `castlefall`, `landing`. Each defaults to its own dev port (see the Commands section of the root `CLAUDE.md`). Adding a game is one line in the `APPS` list at the top of the script.
+
 The script automatically:
+
 - Finds a free port for the game server (backend)
-- Starts the Vite client on the specified port (frontend)
+- Starts the Vite client on the given port, or the game's own default port (frontend)
 - Configures the client to proxy Socket.IO to the server
 - Uses `/tmp/` for room/metrics data (avoids Docker volume conflicts)
 - Cleans up both processes on Ctrl+C
@@ -38,32 +41,35 @@ PORT=4042 ROOMS_PATH=/tmp/adtaboo-rooms.json METRICS_PATH=/tmp/adtaboo-metrics.j
 
 # Terminal 2: Client (proxy to server port)
 cd games/adtaboo/client
-VITE_PORT=5174 ADTABOO_SERVER_PORT=4042 npx vite --port 5174 --strictPort
+VITE_PORT=5180 ADTABOO_SERVER_PORT=4042 npx vite --port 5180 --strictPort
 ```
 
 ## Environment Variables
 
-| Variable | Used by | Description |
-|---|---|---|
-| `PORT` | Server (`createGameServer`) | Backend listen port |
-| `ROOMS_PATH` | Server (`JsonFileStore`) | Room state file path |
-| `METRICS_PATH` | Server (`JsonFileStore`) | Metrics file path |
-| `VITE_PORT` | Client (Vite) | Frontend dev server port |
-| `ADTABOO_SERVER_PORT` | Adtaboo client | Socket.IO proxy target |
-| `CAVE_SERVER_PORT` | Odes client | Socket.IO proxy target |
-| `CHARADES_SERVER_PORT` | Charades client | Socket.IO proxy target |
+| Variable                 | Used by                     | Description              |
+| ------------------------ | --------------------------- | ------------------------ |
+| `PORT`                   | Server (`createGameServer`) | Backend listen port      |
+| `ROOMS_PATH`             | Server (`JsonFileStore`)    | Room state file path     |
+| `METRICS_PATH`           | Server (`JsonFileStore`)    | Metrics file path        |
+| `VITE_PORT`              | Client (Vite)               | Frontend dev server port |
+| `ADTABOO_SERVER_PORT`    | Adtaboo client              | Socket.IO proxy target   |
+| `CAVE_SERVER_PORT`       | Odes client                 | Socket.IO proxy target   |
+| `CHARADES_SERVER_PORT`   | Charades client             | `/api` proxy target      |
+| `CASTLEFALL_SERVER_PORT` | Castlefall client           | Socket.IO proxy target   |
+| `TWOROOMS_SERVER_PORT`   | Two Rooms client            | Socket.IO proxy target   |
+| `INTERFERENCE_SERVER_PORT`       | Interference client                 | Socket.IO proxy target   |
 
 ## Port Conflicts
 
-The default Docker Compose setup uses ports 4040 (adtaboo), 4050 (charades), 4060 (odes), 5173 (landing). If Docker is running, use different ports for dev servers.
+Docker Compose uses each game's server port (see the Deployment section of the root `CLAUDE.md`). If Docker is running, use different ports for dev servers.
 
-Common free ports: 4042-4049, 5174-5180.
+Game client dev ports are 5173 to 5178, one per game, so two games can run at once. Common free ports: 4042-4049, 5179-5185.
 
 ## Testing with Chrome DevTools MCP
 
 After starting the dev server, use the Chrome DevTools MCP tools to navigate to `http://localhost:<port>` and interact with the game. Use isolated browser contexts for multiple players:
 
 ```
-new_page url=http://localhost:5174 isolatedContext=player1
-new_page url=http://localhost:5174 isolatedContext=player2
+new_page url=http://localhost:5177 isolatedContext=player1
+new_page url=http://localhost:5177 isolatedContext=player2
 ```

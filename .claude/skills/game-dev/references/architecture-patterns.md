@@ -34,17 +34,20 @@ Games extend `BasePlayer` for game-specific fields (e.g., `team`) and `RoomSetti
 
 ### Provided Methods (don't override unless extending with `super`)
 
-| Method | Purpose |
-|--------|---------|
-| `addPlayer(id, name, socketId)` | Register player, return Player object. Override to add game-specific fields. |
-| `removePlayer(id)` | Soft-remove during active game, hard-delete in lobby |
-| `getActivePlayers()` | Players not marked `removed` |
-| `getPlayer(id)` / `getPlayerByName(name)` | Lookups |
-| `playerDTOs()` | Client-safe serialization (strips `socketId`). Override to include game-specific fields. |
-| `toDTO()` | Full room DTO. Override to add game-specific fields. |
-| `toJSON()` / `restorePlayers(data)` | Persistence (calls `serializeGameState()`). Override to handle game-specific player fields. |
-| `touch()` | Update `lastActivity` for stale room cleanup |
-| `clearTimer()` | No-op by default. Override if the game uses timers. |
+| Method                                    | Purpose                                                                                                              |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `addPlayer(id, name, socketId)`           | Register player, return Player object. Override to add game-specific fields.                                         |
+| `removePlayer(id)`                        | Soft-remove during active game, hard-delete in lobby                                                                 |
+| `kickPlayer(id)`                          | `removePlayer` plus, during a game, a kick that bars rejoin (`isKicked`) until `resetToLobby()`                      |
+| `handOffHost(id)` / `reclaimHost(id)`     | Move host away from an offline host, and hand it back when they rejoin (server-core calls both)                      |
+| `resetToLobby()`                          | Lifts kicks and calls the game's `onResetToLobby()`                                                                  |
+| `getActivePlayers()`                      | Players not marked `removed`                                                                                         |
+| `getPlayer(id)` / `getPlayerByName(name)` | Lookups                                                                                                              |
+| `playerDTOs()`                            | Client-safe serialization (strips `socketId`, leaves out removed players). Override to include game-specific fields. |
+| `toDTO()`                                 | Full room DTO. Override to add game-specific fields.                                                                 |
+| `toJSON()` / `restorePlayers(data)`       | Persistence (calls `serializeGameState()`). Override to handle game-specific player fields.                          |
+| `touch()`                                 | Update `lastActivity` for stale room cleanup                                                                         |
+| `clearTimer()`                            | No-op by default. Override if the game uses timers.                                                                  |
 
 ### Abstract Methods (must implement)
 
@@ -62,8 +65,9 @@ abstract getPhase(): string | null;
 // This gets spread into toJSON(): { ...baseFields, ...serializeGameState() }
 abstract serializeGameState(): object;
 
-// Reset everything and return to lobby phase
-abstract resetToLobby(): void;
+// Clear game state for the return to lobby. Callers use the concrete resetToLobby(),
+// which also lifts every kick made during the game.
+protected abstract onResetToLobby(): void;
 ```
 
 ### Extension Pattern
@@ -83,8 +87,12 @@ class MyGameRoom extends BaseRoom<GamePlayer> {
   }
 
   override playerDTOs(): GamePlayerDTO[] {
-    return Array.from(this.players.values()).map(p => ({
-      id: p.id, name: p.name, team: p.team, connected: p.connected,
+    return this.getActivePlayers().map((p) => ({
+      // leaves out players who left or were kicked mid game
+      id: p.id,
+      name: p.name,
+      team: p.team,
+      connected: p.connected,
     }));
   }
 
@@ -99,7 +107,7 @@ class MyGameRoom extends BaseRoom<GamePlayer> {
   // Static factory for crash recovery — NOT an abstract method, but required
   static fromJSON(data: any): MyGameRoom {
     const room = new MyGameRoom(data.code, data.hostId);
-    room.restorePlayers(data);  // Rebuilds player Map from serialized array
+    room.restorePlayers(data); // Rebuilds player Map from serialized array
     room.settings = data.settings;
     room.lastActivity = data.lastActivity;
     room.game = data.game;
@@ -116,14 +124,15 @@ class MyGameRoom extends BaseRoom<GamePlayer> {
 
 ```typescript
 interface RoomManagerOptions<T extends BaseRoom> {
-  store?: RoomStore;           // Persistence (JsonFileStore or future Redis)
-  roomFactory: (code: string, hostId: string) => T;  // Creates new rooms
-  roomFromJSON: (data: any) => T;                     // Deserializes rooms
-  snapshotPath?: string;       // Path for automatic snapshots
+  store?: RoomStore; // Persistence (JsonFileStore or future Redis)
+  roomFactory: (code: string, hostId: string) => T; // Creates new rooms
+  roomFromJSON: (data: any) => T; // Deserializes rooms
+  snapshotPath?: string; // Path for automatic snapshots
 }
 ```
 
 **Key behaviors**:
+
 - `createRoom(hostId)` generates a random 4-character room code
 - `trackPlayer(playerId, roomCode)` / `untrackPlayer(playerId)` maintain a player→room index
 - Automatic cleanup: rooms with no activity for 30 minutes are destroyed
@@ -141,11 +150,13 @@ The factory sets up Express + Socket.IO + health/metrics endpoints + graceful sh
 `createGameServer()` automatically registers these endpoints — no per-game setup required.
 
 **`GET /api/health`** — Unauthenticated. Returns:
+
 ```json
 { "status": "ok", "game": "Adversarial Taboo", "uptime": 3600, "rooms": 5, "players": 12 }
 ```
 
 **`GET /api/metrics`** — Requires `Authorization: Bearer $METRICS_TOKEN`. Optional `?days=N` query param to limit history. Returns aggregated stats plus live counts:
+
 ```json
 { "connections": 8, "activePlayers": 12, "activeRooms": 5, "...": "game-specific metrics" }
 ```
@@ -175,6 +186,9 @@ lobbyCallbacks: {
 
   // Optional: called when player joins/rejoins for extra socket room assignments (e.g., team rooms)
   onPlayerSocketJoin?: (room: T, playerId: string, socket: Socket) => void;
+
+  // Optional: called after a host kick or a room:leave removes a player (role reassignment)
+  onPlayerKicked?: (room: T, playerId: string, io: Server) => void;
 }
 ```
 
@@ -184,11 +198,8 @@ lobbyCallbacks: {
 
 ```typescript
 connectionCallbacks: {
-  // Called when a player's socket disconnects (before the 2-min grace period)
+  // Called when a player's socket disconnects during an active game
   onPlayerDisconnect?: (room: T, playerId: string, io: Server) => void;
-
-  // Optional: custom host reassignment logic
-  onHostReassign?: (room: T, oldHostId: string) => string | undefined;
 
   // Optional: clean up extra socket rooms before player leaves (e.g., team rooms)
   onBeforePlayerLeave?: (room: T, playerId: string, socket: Socket) => void;
@@ -213,7 +224,7 @@ onRoomRestored: (room: T, io: Server) => {
       room.restoreTimer(3000, () => handleTurnEnd(room, io));
     }
   }
-}
+};
 ```
 
 ## SocketContext
@@ -224,11 +235,11 @@ Every handler receives this typed context — never raw sockets:
 
 ```typescript
 interface SocketContext<T extends BaseRoom = BaseRoom> {
-  io: Server;                              // Socket.IO server (for broadcasting)
-  socket: Socket;                          // The connected client's socket
-  rooms: RoomManager<T>;                   // Room manager (typed to your game)
-  metrics: MetricsCollector;               // Metrics collector (record events, no manual wiring)
-  getPlayerId: () => string | null;        // Get the authenticated player ID
+  io: Server; // Socket.IO server (for broadcasting)
+  socket: Socket; // The connected client's socket
+  rooms: RoomManager<T>; // Room manager (typed to your game)
+  metrics: MetricsCollector; // Metrics collector (record events, no manual wiring)
+  getPlayerId: () => string | null; // Get the authenticated player ID
   setPlayerId: (id: string | null) => void; // Set during join/create
 }
 ```
@@ -260,13 +271,15 @@ export function registerMyHandlers(ctx: SocketContext<MyGameRoom>) {
     // 4. Role/permission check
     const player = room.getPlayer(playerId);
     if (!player?.team) return;
-    if (playerId !== room.someRoleId) return;  // e.g., only clue-giver can do this
+    if (playerId !== room.someRoleId) return; // e.g., only clue-giver can do this
 
     // 5. Call room method (state mutation)
     room.doSomething(payload.field);
 
     // 6. Emit to affected players
-    io.to(room.code).emit('action:result', { /* data */ });
+    io.to(room.code).emit('action:result', {
+      /* data */
+    });
 
     // 7. Touch (if room method doesn't already)
     room.touch();
@@ -282,8 +295,8 @@ When different players should see different data:
 // Emit to each team separately with filtered data
 for (const p of room.getTeamPlayers('A')) {
   io.to(p.socketId).emit('game:state', {
-    cards: room.game.challenges.A.cards,  // Team A sees their own cards
-    opponentCards: room.game.challenges.B.cards.map(maskCard),  // Masked opponent cards
+    cards: room.game.challenges.A.cards, // Team A sees their own cards
+    opponentCards: room.game.challenges.B.cards.map(maskCard), // Masked opponent cards
   });
 }
 for (const p of room.getTeamPlayers('B')) {
@@ -299,6 +312,7 @@ Note: `getTeamPlayers()` is a game-specific method on `AdtabooRoom`, not on `Bas
 ### Socket Event Naming Convention
 
 Events follow `namespace:action` pattern:
+
 - `room:*` — Room lifecycle (create, join, rejoin, leave)
 - `team:*` — Team management (game-specific)
 - `settings:*` — Game settings
@@ -428,6 +442,7 @@ function ScreenRouter({ phase }: { phase: string }) {
 ```
 
 Wrap with `AnimatePresence` for smooth phase transitions:
+
 ```typescript
 <AnimatePresence mode="wait">
   <motion.div key={phase} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
@@ -443,6 +458,7 @@ Wrap with `AnimatePresence` for smooth phase transitions:
 Provides the dark glassmorphism design system: surface colors, accent yellow, display font (Righteous), body font (DM Sans), animations.
 
 Games extend in their `tailwind.config.js`:
+
 ```javascript
 import basePreset from '@games/client-core/tailwind-preset';
 
@@ -452,7 +468,7 @@ export default {
   theme: {
     extend: {
       colors: {
-        'team-a': '#3b82f6',      // Game-specific team colors
+        'team-a': '#3b82f6', // Game-specific team colors
         'team-b': '#ef4444',
         'team-a-glow': '#60a5fa',
         'team-b-glow': '#f87171',
@@ -468,15 +484,15 @@ export default {
 
 ```typescript
 interface RoomStore {
-  save(data: object[]): void;      // Save all rooms
-  restore(): object[] | null;       // Load rooms on startup
-  clear(): void;                    // Clear persisted data
+  save(data: object[]): void; // Save all rooms
+  restore(): object[] | null; // Load rooms on startup
+  clear(): void; // Clear persisted data
 }
 
 interface MetricsStore {
-  flush(data: object): Promise<void>;  // Async persist
-  load(): object | null;               // Load on startup
-  flushSync(data: object): void;       // Sync persist (for shutdown)
+  flush(data: object): Promise<void>; // Async persist
+  load(): object | null; // Load on startup
+  flushSync(data: object): void; // Sync persist (for shutdown)
 }
 ```
 

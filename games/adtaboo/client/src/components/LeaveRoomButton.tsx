@@ -24,7 +24,7 @@ export default function LeaveRoomButton({ className, children }: { className?: s
           message="You'll be removed from the room. You can rejoin or create a new room."
           confirmLabel="Leave"
           cancelLabel="Stay"
-          confirmClass="btn-team-b"
+          destructive
           onConfirm={handleConfirm}
           onCancel={() => setConfirming(false)}
         />

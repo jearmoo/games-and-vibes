@@ -6,10 +6,12 @@ export interface SocketOptions {
   sessionKey: string;
   /** Server URL override (defaults to window.location.origin, which lets the Vite proxy handle /socket.io in dev) */
   url?: string;
-  /** Max time (ms) a disconnect can last before session is cleared instead of auto-rejoining.
-   *  Should be slightly longer than server's grace period. Default: no limit. */
+  /** Max time (ms) a disconnect can last before session is cleared instead of auto-rejoining. Default: no limit. */
   reconnectTimeoutMs?: number;
 }
+
+/** What a player sees after a disconnect too long to auto rejoin. Same text in every game. */
+export const RECONNECT_EXPIRED_MESSAGE = 'You were disconnected too long. Please rejoin.';
 
 /**
  * Create a Socket.IO client with auto-reconnect from saved session.
@@ -20,6 +22,11 @@ export function createSocket(opts: SocketOptions): {
   autoReconnecting: { current: boolean };
   /** Set to true when a reconnect was suppressed because the disconnect lasted longer than reconnectTimeoutMs. */
   reconnectExpired: { current: boolean };
+  /**
+   * Runs the handler each time a reconnect is suppressed that way (the saved session is already cleared). Games send the
+   * player home with RECONNECT_EXPIRED_MESSAGE so they can rejoin, instead of sitting on a stale screen.
+   */
+  onReconnectExpired: (handler: () => void) => void;
 } {
   const socket: Socket = io(opts.url ?? window.location.origin, {
     transports: ['websocket', 'polling'],
@@ -28,6 +35,7 @@ export function createSocket(opts: SocketOptions): {
 
   const autoReconnecting = { current: false };
   const reconnectExpired = { current: false };
+  const expiredHandlers: Array<() => void> = [];
   let disconnectedAt: number | null = null;
 
   socket.on('connect', () => {
@@ -36,6 +44,7 @@ export function createSocket(opts: SocketOptions): {
       clearSession(opts.sessionKey);
       reconnectExpired.current = true;
       disconnectedAt = null;
+      for (const handler of expiredHandlers) handler();
       return;
     }
     reconnectExpired.current = false;
@@ -62,5 +71,9 @@ export function createSocket(opts: SocketOptions): {
     if (!disconnectedAt) disconnectedAt = Date.now();
   });
 
-  return { socket, autoReconnecting, reconnectExpired };
+  const onReconnectExpired = (handler: () => void) => {
+    expiredHandlers.push(handler);
+  };
+
+  return { socket, autoReconnecting, reconnectExpired, onReconnectExpired };
 }

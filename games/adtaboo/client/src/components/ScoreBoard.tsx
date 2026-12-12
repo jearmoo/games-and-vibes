@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { ConfirmModal } from '@games/client-core';
+import { ConfirmModal, slideUpMotion } from '@games/client-core';
 import { useGameStore, useTeamPlayers, useMyPlayer, useMyRole, useTeamName } from '../store';
 import { socket } from '../socket';
 import HistoryPanel from './HistoryPanel';
 import { HelpButton } from './HelpModal';
 import LeaveRoomButton from './LeaveRoomButton';
+import { motion } from 'motion/react';
 
 const ROLE_LABELS: Record<string, string> = {
   'clue-giver': 'Clue-Giver',
@@ -13,6 +14,20 @@ const ROLE_LABELS: Record<string, string> = {
   'taboo-watcher': 'Watcher',
 };
 
+const PHASE_LABELS: Record<string, string> = {
+  PARALLEL_SETUP: 'Setup',
+  CLUING_A: 'Cluing',
+  CLUING_B: 'Cluing',
+  REVIEW_A: 'Review',
+  REVIEW_B: 'Review',
+  ROUND_RESULT: 'Results',
+  GAME_OVER: 'Final',
+};
+
+/**
+ * One header row during play: scores, who you are, round and phase, help. Tapping your name opens the sheet with
+ * full team names, rosters, host controls, round history and Leave.
+ */
 export default function ScoreBoard() {
   const [expanded, setExpanded] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -28,65 +43,33 @@ export default function ScoreBoard() {
   const teamB = useTeamPlayers('B');
   const me = useMyPlayer();
   const myRole = useMyRole();
-  const teamAName = useTeamName('A');
-  const teamBName = useTeamName('B');
 
   const teamColor = me?.team === 'A' ? 'text-team-a-glow' : me?.team === 'B' ? 'text-team-b-glow' : 'text-gray-300';
+  const roundLabel = settings.rounds === null ? `R${round}` : `R${round}/${settings.rounds}`;
+  const dimA = cluingTeam && cluingTeam !== 'A' ? 'opacity-50' : '';
+  const dimB = cluingTeam && cluingTeam !== 'B' ? 'opacity-50' : '';
 
   return (
-    <div className="bg-surface-card border-b border-white/5">
-      {/* Player identity strip */}
-      <div className="relative flex items-center justify-center gap-2 px-12 py-2 text-sm border-b border-white/[0.03]">
-        {/* Left button group */}
-        <div className="absolute left-3 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
-          <LeaveRoomButton className="w-8 h-8 flex items-center justify-center rounded-lg text-gray-400 hover:text-team-b-glow hover:bg-white/5 transition-colors">
-            <svg
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-              <polyline points="16 17 21 12 16 7" />
-              <line x1="21" y1="12" x2="9" y2="12" />
-            </svg>
-          </LeaveRoomButton>
-          {roundHistory.length > 0 && (
-            <button
-              onClick={() => setHistoryOpen(true)}
-              className="w-8 h-8 flex items-center justify-center rounded-lg text-gray-400 hover:text-accent hover:bg-white/5 transition-colors"
-              title="Round History"
-              aria-label="Round History"
-            >
-              <svg
-                width="18"
-                height="18"
-                viewBox="0 0 16 16"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <circle cx="8" cy="8" r="6.5" />
-                <polyline points="8,4.5 8,8 10.5,9.5" />
-              </svg>
-            </button>
-          )}
+    <div className="relative z-30 bg-surface-card border-b border-white/5">
+      <div className="flex items-center gap-2 px-3 h-12">
+        <div className="flex items-center gap-1.5 shrink-0 font-display text-lg tabular-nums" aria-label="Scores">
+          <span className={`text-team-a-glow ${dimA}`}>{scores.A}</span>
+          <span className="text-gray-600 text-xs">:</span>
+          <span className={`text-team-b-glow ${dimB}`}>{scores.B}</span>
         </div>
 
-        <button onClick={() => setExpanded(!expanded)} className="flex items-center gap-1">
-          <span className={`font-semibold ${teamColor}`}>{me?.name}</span>
-          {me?.team && <span className="text-gray-400">&middot;</span>}
-          {me?.team && <span className={`font-medium ${teamColor}`}>{me.team === 'A' ? teamAName : teamBName}</span>}
-          {myRole && <span className="text-gray-400">&middot;</span>}
-          {myRole && <span className="text-accent font-medium">{ROLE_LABELS[myRole] || myRole}</span>}
+        <button
+          data-testid="scoreboard-menu-button"
+          onClick={() => setExpanded(!expanded)}
+          aria-expanded={expanded}
+          aria-label="Players and menu"
+          className="flex-1 min-w-0 h-10 flex items-center justify-center gap-1 rounded-lg px-1 text-sm hover:bg-white/5 transition-colors"
+        >
+          <span className={`font-semibold truncate ${teamColor}`}>{me?.name}</span>
+          {myRole && <span className="text-gray-500 shrink-0">&middot;</span>}
+          {myRole && <span className="text-accent font-medium shrink-0">{ROLE_LABELS[myRole] ?? myRole}</span>}
           <svg
-            className={`w-2.5 h-2.5 text-gray-600 transition-transform ${expanded ? 'rotate-180' : ''}`}
+            className={`w-3 h-3 shrink-0 text-gray-400 transition-transform ${expanded ? 'rotate-180' : ''}`}
             fill="currentColor"
             viewBox="0 0 20 20"
           >
@@ -98,57 +81,63 @@ export default function ScoreBoard() {
           </svg>
         </button>
 
-        {/* Right button group */}
-        <div className="absolute right-3 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
-          <HelpButton className="w-8 h-8 flex items-center justify-center rounded-lg text-sm text-gray-400 hover:text-accent hover:bg-white/5 transition-colors font-semibold" />
+        <div className="shrink-0 text-right leading-tight">
+          <div className="text-[11px] text-gray-300 font-medium">{phase ? PHASE_LABELS[phase] : ''}</div>
+          <div className="text-[11px] text-gray-500 tabular-nums">{roundLabel}</div>
         </div>
-      </div>
 
-      {/* Score bar */}
-      <div className="w-full grid grid-cols-3 items-center px-4 py-2.5">
-        <div className={`text-left ${cluingTeam && cluingTeam !== 'A' ? 'opacity-50' : ''}`}>
-          <div className="text-team-a-glow font-display text-base tracking-wider">{teamAName}</div>
-          <div className="text-team-a-glow font-display text-base tracking-wider">{scores.A}</div>
-        </div>
-        <div className="text-gray-300 text-xs tracking-[0.2em] uppercase font-medium text-center">
-          {phase === 'PARALLEL_SETUP'
-            ? 'Setup'
-            : phase === 'CLUING_A' || phase === 'REVIEW_A'
-              ? teamAName
-              : phase === 'CLUING_B' || phase === 'REVIEW_B'
-                ? teamBName
-                : settings.rounds === null
-                  ? `R${round}`
-                  : `R${round}/${settings.rounds}`}
-        </div>
-        <div className={`text-right ${cluingTeam && cluingTeam !== 'B' ? 'opacity-50' : ''}`}>
-          <div className="text-team-b-glow font-display text-base tracking-wider">{teamBName}</div>
-          <div className="text-team-b-glow font-display text-base tracking-wider">{scores.B}</div>
-        </div>
+        <HelpButton className="shrink-0 w-9 h-9 flex items-center justify-center rounded-lg text-sm text-gray-400 hover:text-accent hover:bg-white/5 transition-colors font-semibold" />
       </div>
 
       {expanded && (
-        <div className="flex gap-3 px-4 pb-3 animate-slide-up">
-          <RosterColumn
-            team="A"
-            players={teamA}
-            myId={me?.id ?? null}
-            tabooMasterId={tabooMasters.A}
-            hostId={hostId}
-            phase={phase}
+        <>
+          <button
+            aria-label="Close menu"
+            className="fixed inset-0 top-12 bg-black/50 cursor-default"
+            onClick={() => setExpanded(false)}
           />
-          <RosterColumn
-            team="B"
-            players={teamB}
-            myId={me?.id ?? null}
-            tabooMasterId={tabooMasters.B}
-            hostId={hostId}
-            phase={phase}
-          />
-        </div>
+          <motion.div
+            {...slideUpMotion}
+            className="absolute inset-x-0 top-full max-h-[calc(100dvh-4rem)] overflow-y-auto bg-surface-card border-b border-white/10 shadow-2xl px-3 pt-3 pb-4 space-y-3"
+          >
+            <div className="flex gap-3">
+              <RosterColumn
+                team="A"
+                score={scores.A}
+                players={teamA}
+                myId={me?.id ?? null}
+                tabooMasterId={tabooMasters.A}
+                hostId={hostId}
+                phase={phase}
+              />
+              <RosterColumn
+                team="B"
+                score={scores.B}
+                players={teamB}
+                myId={me?.id ?? null}
+                tabooMasterId={tabooMasters.B}
+                hostId={hostId}
+                phase={phase}
+              />
+            </div>
+            <div className="flex gap-3">
+              {roundHistory.length > 0 && (
+                <button
+                  onClick={() => {
+                    setExpanded(false);
+                    setHistoryOpen(true);
+                  }}
+                  className="flex-1 min-h-11 rounded-xl bg-surface-raised border border-white/5 text-sm text-gray-300 hover:text-white transition-colors"
+                >
+                  Round History
+                </button>
+              )}
+              <LeaveRoomButton className="flex-1 min-h-11 rounded-xl bg-surface-raised border border-white/5 text-sm text-gray-300 hover:text-team-b-glow transition-colors" />
+            </div>
+          </motion.div>
+        </>
       )}
 
-      {/* History Panel */}
       {historyOpen && <HistoryPanel onClose={() => setHistoryOpen(false)} />}
     </div>
   );
@@ -156,6 +145,7 @@ export default function ScoreBoard() {
 
 function RosterColumn({
   team,
+  score,
   players,
   myId,
   tabooMasterId,
@@ -163,6 +153,7 @@ function RosterColumn({
   phase,
 }: {
   team: 'A' | 'B';
+  score: number;
   players: Array<{ id: string; name: string; connected: boolean }>;
   myId: string | null;
   tabooMasterId: string | null;
@@ -176,8 +167,11 @@ function RosterColumn({
   const amHost = myId === hostId;
 
   return (
-    <div className={`flex-1 rounded-xl border ${borderColor} bg-surface/50 p-2`}>
-      <div className="text-[9px] uppercase tracking-wider text-gray-500 mb-1 px-1">{teamName}</div>
+    <div className={`flex-1 min-w-0 rounded-xl border ${borderColor} bg-surface/50 p-2`}>
+      <div className={`flex items-baseline justify-between gap-2 mb-1 px-1 font-display text-sm ${textColor}`}>
+        <span className="truncate">{teamName}</span>
+        <span className="tabular-nums shrink-0">{score}</span>
+      </div>
       {players.map((p) => {
         const isTM = p.id === tabooMasterId;
         const isHost = p.id === hostId;
@@ -189,12 +183,12 @@ function RosterColumn({
               p.id === myId ? `${textColor} font-semibold` : 'text-gray-300'
             }`}
           >
-            <span>
+            <span className="min-w-0 truncate">
               {p.name}
               {isTM && <span className="text-accent text-[9px] ml-1">TM</span>}
               {isHost && <span className="text-indigo-400 text-[9px] ml-1">H</span>}
             </span>
-            <span className="flex items-center gap-1">
+            <span className="flex items-center gap-1 shrink-0">
               {amHost &&
                 !isTM &&
                 p.connected &&
@@ -228,11 +222,15 @@ function RosterColumn({
 
       {confirmKickId && (
         <ConfirmModal
+          destructive
           title={`Kick ${players.find((p) => p.id === confirmKickId)?.name ?? 'player'}?`}
-          message="They'll be removed from the room."
+          message={
+            phase === 'GAME_OVER'
+              ? "They'll be removed from the room."
+              : "They'll be removed and can rejoin only once the room is back in the lobby."
+          }
           confirmLabel="Kick"
           cancelLabel="Cancel"
-          confirmClass="btn-team-b"
           onConfirm={() => {
             socket.emit('player:kick', { targetId: confirmKickId });
             setConfirmKickId(null);

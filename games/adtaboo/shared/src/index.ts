@@ -61,7 +61,6 @@ export interface GameState {
   scores: { A: number; B: number };
   challenges: { A: ChallengeSetup; B: ChallengeSetup };
   timerEnd: number | null;
-  tabooMasters: { A: string | null; B: string | null };
   turnResults: { A: TurnScoreData | null; B: TurnScoreData | null };
 }
 

@@ -1,4 +1,6 @@
 import { useCompStore, type CompReviewCard } from '../../compStore';
+import { motion } from 'motion/react';
+import { fadeInMotion } from '@games/client-core';
 
 const POINT_OPTIONS = [-1, 0, 1, 3] as const;
 
@@ -49,7 +51,10 @@ export default function CompReviewScreen() {
   const totalPoints = roundCards.reduce((sum, c) => sum + c.points, 0);
 
   return (
-    <div className="h-full flex flex-col p-4 pt-12 gap-3 animate-fade-in">
+    <motion.div
+      {...fadeInMotion}
+      className="h-full [@media(max-height:600px)]:h-auto [@media(max-height:600px)]:min-h-full flex flex-col p-4 pt-12 gap-3"
+    >
       {/* Header */}
       <div className="text-center">
         <div className="text-gray-500 text-xs tracking-wider uppercase mb-1">Turn Review</div>
@@ -64,8 +69,8 @@ export default function CompReviewScreen() {
         </div>
       </div>
 
-      {/* Card list */}
-      <div className="flex-1 min-h-0 overflow-auto space-y-2">
+      {/* Card list: scrolls on its own so Lock In stays pinned; on short screens it grows and the page scrolls instead */}
+      <div className="flex-1 min-h-0 overflow-auto space-y-2 [@media(max-height:600px)]:overflow-visible">
         {roundCards.map((card, i) => {
           const changed = card.points !== card.originalPoints;
           const origLabel = originalStatusLabel(card);
@@ -75,10 +80,10 @@ export default function CompReviewScreen() {
             <div key={i} className="glass-card rounded-xl p-3 border border-white/5">
               <div className="flex items-center justify-between mb-2">
                 <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="text-white font-display text-sm tracking-wider truncate">{card.word1}</span>
+                  <div className="flex flex-wrap items-center gap-x-2">
+                    <span className="text-white font-display text-sm tracking-wider break-words">{card.word1}</span>
                     <span className="text-gray-600">/</span>
-                    <span className="text-white font-display text-sm tracking-wider truncate">{card.word3}</span>
+                    <span className="text-white font-display text-sm tracking-wider break-words">{card.word3}</span>
                   </div>
                   <div className="text-[10px] uppercase tracking-wider mt-0.5 flex items-center gap-1">
                     {changed ? (
@@ -103,7 +108,7 @@ export default function CompReviewScreen() {
                   <button
                     key={pts}
                     onClick={() => adjustCardPoints(i, pts)}
-                    className={`flex-1 py-1.5 rounded-lg text-xs font-display tracking-wider border transition-all ${pointBgColor(pts, card.points === pts)}`}
+                    className={`flex-1 min-h-[44px] py-1.5 rounded-lg text-xs font-display tracking-wider border transition-all ${pointBgColor(pts, card.points === pts)}`}
                   >
                     {pts >= 0 ? '+' : ''}
                     {pts}
@@ -124,6 +129,6 @@ export default function CompReviewScreen() {
       >
         Lock In
       </button>
-    </div>
+    </motion.div>
   );
 }

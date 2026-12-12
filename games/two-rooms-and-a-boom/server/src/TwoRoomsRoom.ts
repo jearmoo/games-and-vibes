@@ -1,14 +1,14 @@
 import { BaseRoom } from '@games/server-core';
+import type { PersistedSeatRules } from '@games/server-core';
 import {
   buildDeck,
   resolveSelection,
   TwoRoomsPhase,
   type BuiltDeck,
-  type DeckCount,
+  type DeckEntry,
   type PrivateRole,
   type TwoRoomsGameState,
   type TwoRoomsPlayer,
-  type TwoRoomsPlayerDTO,
   type TwoRoomsRoomDTO,
   type TwoRoomsSettings,
 } from '@games/two-rooms-and-a-boom-shared';
@@ -33,10 +33,10 @@ export class TwoRoomsRoom extends BaseRoom<TwoRoomsPlayer> {
 
   // --- Abstract method implementations ---
 
+  /** A kick takes the card away. A Leave keeps it, so the player who rejoins by name sees the same card. */
   protected onPlayerRemoved(playerId: string): void {
-    if (this.game) {
-      delete this.game.assignments[playerId];
-    }
+    if (!this.game || !this.isKicked(playerId)) return;
+    delete this.game.assignments[playerId];
   }
 
   isGameActive(): boolean {
@@ -51,7 +51,7 @@ export class TwoRoomsRoom extends BaseRoom<TwoRoomsPlayer> {
     return { game: this.game };
   }
 
-  resetToLobby(): void {
+  protected onResetToLobby(): void {
     this.game = null;
     this.touch();
   }
@@ -64,9 +64,9 @@ export class TwoRoomsRoom extends BaseRoom<TwoRoomsPlayer> {
     this.touch();
   }
 
-  /** Connected, non-removed players — the ones a deal applies to. */
+  /** Everyone seated, online or not: a phone that slept during setup still gets a card when it wakes. */
   dealablePlayers(): TwoRoomsPlayer[] {
-    return this.getActivePlayers().filter((p) => p.connected);
+    return this.getActivePlayers();
   }
 
   /** Resolve the current selection into a full deck for the live player count. */
@@ -78,7 +78,7 @@ export class TwoRoomsRoom extends BaseRoom<TwoRoomsPlayer> {
   }
 
   /** Expand a deck composition (card + copies) into a flat list of card ids. */
-  private flatten(composition: DeckCount[]): string[] {
+  private flatten(composition: DeckEntry[]): string[] {
     const cards: string[] = [];
     for (const { roleId, count } of composition) {
       for (let i = 0; i < count; i++) cards.push(roleId);
@@ -108,20 +108,11 @@ export class TwoRoomsRoom extends BaseRoom<TwoRoomsPlayer> {
     return this.game ? Object.keys(this.game.assignments).length : 0;
   }
 
-  composition(): DeckCount[] {
+  composition(): DeckEntry[] {
     return this.game?.composition ?? [];
   }
 
   // --- Serialization ---
-
-  override playerDTOs(): TwoRoomsPlayerDTO[] {
-    return Array.from(this.players.values()).map((p) => ({
-      id: p.id,
-      name: p.name,
-      connected: p.connected,
-      hasRole: !!this.game?.assignments[p.id],
-    }));
-  }
 
   override toDTO(): TwoRoomsRoomDTO {
     return {
@@ -134,16 +125,19 @@ export class TwoRoomsRoom extends BaseRoom<TwoRoomsPlayer> {
     };
   }
 
-  static fromJSON(data: {
-    code: string;
-    hostId: string;
-    lastActivity?: number;
-    settings?: Partial<TwoRoomsSettings>;
-    game?: TwoRoomsGameState | null;
-    players?: Array<{ id: string; name: string; removed?: boolean }>;
-  }): TwoRoomsRoom {
+  static fromJSON(
+    data: {
+      code: string;
+      hostId: string;
+      lastActivity?: number;
+      settings?: Partial<TwoRoomsSettings>;
+      game?: TwoRoomsGameState | null;
+      players?: Array<{ id: string; name: string; removed?: boolean }>;
+    } & PersistedSeatRules,
+  ): TwoRoomsRoom {
     const room = new TwoRoomsRoom(data.code, data.hostId);
     room.restorePlayers(data);
+    room.restoreSeatRules(data);
     room.settings = { selectedItemIds: data.settings?.selectedItemIds ?? [] };
     room.lastActivity = data.lastActivity ?? Date.now();
     room.game = data.game ?? null;

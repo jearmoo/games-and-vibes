@@ -1,6 +1,6 @@
 import { createGameServer, JsonFileStore, MetricsCollector, RoomManager } from '@games/server-core';
-import { TwoRoomsPhase, type TwoRoomsRejoinGame } from '@games/two-rooms-and-a-boom-shared';
 import { TwoRoomsRoom } from './TwoRoomsRoom.js';
+import { buildGameState } from './buildGameState.js';
 import { registerGameHandlers } from './handlers/gameHandlers.js';
 
 const ROOMS_PATH = process.env.ROOMS_PATH || '/data/rooms.json';
@@ -17,17 +17,6 @@ const rooms = new RoomManager<TwoRoomsRoom>({
   roomFactory: (code, hostId) => new TwoRoomsRoom(code, hostId),
   roomFromJSON: (data) => TwoRoomsRoom.fromJSON(data),
 });
-
-/** State a reconnecting player needs to rebuild their screen. */
-function buildGameState(room: TwoRoomsRoom, playerId: string): TwoRoomsRejoinGame | null {
-  if (room.getPhase() !== TwoRoomsPhase.REVEAL) return null;
-  return {
-    phase: TwoRoomsPhase.REVEAL,
-    role: room.getRoleFor(playerId),
-    assignedCount: room.assignedCount(),
-    composition: room.composition(),
-  };
-}
 
 createGameServer<TwoRoomsRoom>({
   port: PORT,

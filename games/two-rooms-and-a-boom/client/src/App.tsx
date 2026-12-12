@@ -1,6 +1,7 @@
 import { Component, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { KickedScreen, ReconnectBanner, ErrorToast } from '@games/client-core';
+import { KickedScreen, ReconnectBanner, ErrorToast, useWakeLock } from '@games/client-core';
+import { socket } from './socket';
 import { useGameStore, usePhase, TwoRoomsPhase } from './store';
 import HomeScreen from './components/HomeScreen';
 import LobbyScreen from './components/LobbyScreen';
@@ -13,8 +14,19 @@ export default function App() {
   const roomCode = useGameStore((s) => s.roomCode);
   const kickReason = useGameStore((s) => s.kickReason);
 
+  // Keep the screen on while cards are out: a sleeping phone drops its connection.
+  useWakeLock(phase === TwoRoomsPhase.REVEAL);
+
   if (kickReason) {
-    return <KickedScreen reason={kickReason} onReturn={() => useGameStore.setState({ kickReason: null })} />;
+    return (
+      <KickedScreen
+        reason={kickReason}
+        onReturn={() => {
+          useGameStore.setState({ kickReason: null });
+          socket.connect();
+        }}
+      />
+    );
   }
 
   if (!connected && !roomCode) {
@@ -30,7 +42,6 @@ export default function App() {
       <>
         <HomeScreen />
         <ReconnectBanner visible={!connected} />
-        <ErrorToast message={error} onDismiss={() => useGameStore.setState({ error: null })} />
       </>
     );
   }
@@ -63,8 +74,6 @@ function ScreenRouter({ phase }: { phase: TwoRoomsPhase }) {
       return <RevealScreen />;
     case TwoRoomsPhase.LOBBY:
       return <LobbyScreen />;
-    default:
-      return <HomeScreen />;
   }
 }
 

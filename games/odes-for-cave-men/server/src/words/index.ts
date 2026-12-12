@@ -31,11 +31,17 @@ export const TOTAL_WORD_COUNT = ALL_WORDS.length;
  * Returns the words along with their indices so the caller can track usage.
  */
 export function getRandomWords(count: number, usedIndices: Set<number>): Array<WordEntry & { index: number }> {
-  const available = ALL_WORDS.map((w, i) => ({ ...w, index: i })).filter((w) => !usedIndices.has(w.index));
+  const allIndices = ALL_WORDS.map((_, i) => i);
+  const available = allIndices.filter((i) => !usedIndices.has(i));
 
-  // If not enough unused words remain, reset (return from full pool)
-  const pool = available.length >= count ? available : ALL_WORDS.map((w, i) => ({ ...w, index: i }));
+  // If not enough unused words remain, reset (draw from the full pool)
+  const pool = available.length >= count ? available : allIndices;
+  const take = Math.min(count, pool.length);
 
-  const shuffled = [...pool].sort(() => Math.random() - 0.5);
-  return shuffled.slice(0, Math.min(count, shuffled.length));
+  // Partial Fisher Yates: uniform, and only shuffles the `take` slots we return
+  for (let i = 0; i < take; i++) {
+    const j = i + Math.floor(Math.random() * (pool.length - i));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  return pool.slice(0, take).map((index) => ({ ...ALL_WORDS[index], index }));
 }
