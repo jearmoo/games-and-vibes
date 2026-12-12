@@ -8,6 +8,8 @@ export { clientLogger } from './clientLogger.js';
 export { default as ConfirmModal } from './components/ConfirmModal.js';
 export { fadeInMotion, slideUpMotion, scorePopMotion, timerUrgencyVariants, timerUrgency } from './motionPresets.js';
 export type { TimerUrgency } from './motionPresets.js';
+export { default as RoomQrButton } from './components/RoomQrButton.js';
+export type { RoomQrButtonProps } from './components/RoomQrButton.js';
 export { leaveRoom } from './leaveRoom.js';
 export { useWakeLock } from './hooks/wakeLock.js';
 export { SwipeCard, ActionButtonBar } from './swipe/index.js';

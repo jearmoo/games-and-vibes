@@ -31,7 +31,7 @@ If someone with a blocking role disconnects, a fallback actor can proceed:
 - **Host auto-reassignment:** Immediate, to first connected player, when the host disconnects or leaves. If the host is offline when someone joins or rejoins (including after a server restart), the joiner becomes host; a returning departed player yields to a connected player. **Host hand back:** when host moved only because the host was offline, the original host gets it back on rejoin (`room:host-updated`). An explicit transfer, or the original host leaving or being kicked, ends the hand back.
 - **Review fallback:** Adtaboo: the host can lock in and adjust cards if the reviewer (cluer) is disconnected or gone. Odes: any member of the playing team can adjust and lock in, so no fallback is needed. Interference: the host can always lock in.
 - **Turn start fallback:** Adtaboo: the host can start the turn if the cluer is disconnected or kicked before Begin. Odes: only the cluer starts; if the cluer is offline in READY, a member of the playing team picks a connected teammate as the new cluer.
-- **Round advance:** Anyone can advance from ROUND_RESULT (Adtaboo, Odes, Interference) and anyone can start the first Castlefall round from the lobby. After a Castlefall round the next one deals once more than half of the connected players tap Ready. Ending the game (back to the lobby) stays host only.
+- **Round advance:** Anyone can advance from ROUND_RESULT (Adtaboo, Odes, Interference) and anyone can start the first Yip Yap round from the lobby. After a Yip Yap round the next one deals once more than half of the connected players tap Ready. Ending the game (back to the lobby) stays host only.
 - **TM reassignment (adtaboo):** A kicked or departed TM's role passes to a connected teammate. A TM who only disconnects keeps the role until a teammate reconnects; that reconnect hands it to a connected teammate (`ensureTabooMaster()`).
 
 ### 6. Kick and Leave trigger role reassignment
@@ -44,7 +44,7 @@ Disconnect is assumed temporary and keeps game roles (host and the adtaboo TM ex
 - **Host who leaves:** Reassigned to first connected player. Does not get host back on rejoin.
 - **Card (Two Rooms):** A Leave keeps the player's card, so a rejoin shows the same card. Only a kick deletes it.
 
-Every room based game has a Leave control during a game, behind a confirm (Odes: the door icon in the header; Castlefall: on the round screen).
+Every room based game has a Leave control during a game, behind a confirm (Odes: the door icon in the header; Yip Yap: on the round screen).
 
 ### 7. Session takeover is clean
 
@@ -95,7 +95,7 @@ Host handback: server-core moves the host away on a host disconnect and hands it
 
 Offline at a TEAMS start: a player who is offline and teamless when the game starts is placed on the smallest team (`team:updated`), so on reconnect they clue and guess like everyone else instead of sitting out the game teamless.
 
-Soft removes mid game (leave or kick): server-core broadcasts `room:player-left` with the new `hostId`; Rosters (`playerDTOs`) exclude soft removed players (BaseRoom default; Interference, Adtaboo, Odes and Castlefall override it and follow it).
+Soft removes mid game (leave or kick): server-core broadcasts `room:player-left` with the new `hostId`; Rosters (`playerDTOs`) exclude soft removed players (BaseRoom default; Interference, Adtaboo, Odes and Yip Yap override it and follow it).
 
 GUESSING with zero surviving clues (all cancelled, or CLUING ended by the timer with none): the guesser view has `clues: []`; guessing works as usual (there is no pass: the guesser takes a shot in the dark or the guess timer runs out).
 
@@ -111,7 +111,7 @@ SOLO mode (individual scores, secret saboteurs) follows the table above with the
 
 Guesser rotation is an explicit queue per rotation group saved in game state (`guesserQueues`: one queue in TOGETHER, one per team in TEAMS, teams taken in order by round). At each round start: removed players drop out of their queue, players not yet queued (mid game joiners) are appended at the end in join order, then the first connected player in the queue guesses and moves to the back. A disconnected player is skipped for that round but keeps their spot at the front, so they guess at the first round start after they reconnect. If nobody in the queue is connected the first player guesses anyway (the round proceeds as with a disconnected guesser); SOLO never picks an offline guesser (see above). A team with nobody left voids its turn (`NO_GUESSER`).
 
-### Castlefall
+### Yip Yap
 
 | Phase     | Player Disconnects                                                                          | Player Leaves or Is Kicked                                                  | Host            |
 | --------- | ------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- | --------------- |
@@ -144,5 +144,5 @@ Single-device, no server. State persisted to localStorage via zustand `persist`.
 ## Implementation Notes
 
 - **Grace period:** No per-player grace period timer. A disconnected player keeps their seat (`connected: false`) until they rejoin. A player who leaves mid game stays soft removed (`connected: false, removed: true`) until they rejoin or the room resets. A player kicked mid game stays soft removed and cannot rejoin until the room resets to the lobby. Rooms are cleaned up after 30 minutes of inactivity.
-- **Reconnect timeout (client):** 130 seconds. After this, the client clears its session, stops auto-reconnecting and returns to the home screen with "You were disconnected too long. Please rejoin." (client-core `onReconnectExpired`; Odes and Castlefall prefill the room code). Rejoining by name takes back the offline seat.
+- **Reconnect timeout (client):** 130 seconds. After this, the client clears its session, stops auto-reconnecting and returns to the home screen with "You were disconnected too long. Please rejoin." (client-core `onReconnectExpired`; Odes and Yip Yap prefill the room code). Rejoining by name takes back the offline seat.
 - **Room persistence:** Rooms are saved to disk every 60 seconds. On server restart, all players are restored as `connected: false`, kicks and the host hand back are kept, and timers are resumed with remaining time.

@@ -20,7 +20,7 @@ Start a game's development server (backend + frontend) on custom ports for local
 ./scripts/dev-server.sh landing
 ```
 
-Names: `adtaboo`, `charades`, `tworooms`, `interference`, `cave` (or `odes`), `castlefall`, `landing`. Each defaults to its own dev port (see the Commands section of the root `CLAUDE.md`). Adding a game is one line in the `APPS` list at the top of the script.
+Names: `adtaboo`, `charades`, `tworooms`, `interference`, `cave` (or `odes`), `yip-yap` (or `yipyap`), `decrypto`, `landing`. Each defaults to its own dev port (see the Commands section of the root `CLAUDE.md`). Adding a game is one line in the `APPS` list at the top of the script.
 
 The script automatically:
 
@@ -55,7 +55,7 @@ VITE_PORT=5180 ADTABOO_SERVER_PORT=4042 npx vite --port 5180 --strictPort
 | `ADTABOO_SERVER_PORT`    | Adtaboo client              | Socket.IO proxy target   |
 | `CAVE_SERVER_PORT`       | Odes client                 | Socket.IO proxy target   |
 | `CHARADES_SERVER_PORT`   | Charades client             | `/api` proxy target      |
-| `CASTLEFALL_SERVER_PORT` | Castlefall client           | Socket.IO proxy target   |
+| `YIPYAP_SERVER_PORT`     | Yip Yap client              | Socket.IO proxy target   |
 | `TWOROOMS_SERVER_PORT`   | Two Rooms client            | Socket.IO proxy target   |
 | `INTERFERENCE_SERVER_PORT`       | Interference client                 | Socket.IO proxy target   |
 

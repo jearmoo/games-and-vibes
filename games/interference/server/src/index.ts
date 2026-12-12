@@ -19,7 +19,7 @@ const rooms = new RoomManager<InterferenceRoom>({
 });
 
 createGameServer<InterferenceRoom>({
-  port: parseInt(process.env.PORT || '4090', 10),
+  port: parseInt(process.env.PORT || '4100', 10),
   gameName: GAME_DISPLAY_NAME,
   rooms,
   metrics,

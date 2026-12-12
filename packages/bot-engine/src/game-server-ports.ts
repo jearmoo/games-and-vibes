@@ -3,9 +3,9 @@ export const GAME_SERVER_PORTS: Record<string, number> = {
   adtaboo: 4040,
   charades: 4050,
   odes: 4060,
-  castlefall: 4070,
+  'yip-yap': 4070,
   tworooms: 4080,
-  interference: 4090,
+  interference: 4100,
 };
 
 export function defaultServerUrl(game: string): string {

@@ -1,9 +1,9 @@
 import { withoutOptions, type BotStrategy, type StrategyFactory } from '../strategy.js';
-import { castlefallStrategy } from './castlefall.js';
+import { yipYapStrategy } from './yip-yap.js';
 import { createInterferenceStrategy, parseInterferenceOptions } from './interference.js';
 
 /** Strategy factories keyed by game name. Add one line per game. */
 export const strategies: Record<string, StrategyFactory> = {
-  castlefall: withoutOptions(castlefallStrategy),
+  'yip-yap': withoutOptions(yipYapStrategy),
   interference: (options) => createInterferenceStrategy(parseInterferenceOptions(options)) as BotStrategy<unknown>,
 };

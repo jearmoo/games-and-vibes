@@ -7,7 +7,8 @@ A multiplayer party game platform — real-time browser games you play with frie
 - **[Adversarial Taboo](games/adtaboo/)** — Teams give clues while the opposing team chooses the forbidden words. Live at [adtaboo.jerpi.org](https://adtaboo.jerpi.org).
 - **[Charades](games/charades/)** — Act it out without saying a word. Live at [charades.jerpi.org](https://charades.jerpi.org).
 - **[Odes for Cave Men](games/odes-for-cave-men/)** — Explain big ideas with only small words. Live at [odes.jerpi.org](https://odes.jerpi.org).
-- **[Castlefall](games/castlefall/)** — Two secret teams. One betrayal away. Live at [castlefall.jerpi.org](https://castlefall.jerpi.org).
+- **[Yip Yap](games/yip-yap/)** — Two secret teams. One betrayal away. Live at [yipyap.jerpi.org](https://yipyap.jerpi.org).
+- **[Decrypto](games/decrypto/)** — Transmit clues and intercept the other team's code. Live at [decrypto.jerpi.org](https://decrypto.jerpi.org).
 
 ## Tech Stack
 
@@ -29,7 +30,8 @@ games/
   adtaboo/              # Adversarial Taboo (server + client + shared)
   charades/             # Charades (server + client)
   odes-for-cave-men/    # Odes for Cave Men (server + client + shared)
-  castlefall/           # Castlefall (server + client + shared)
+  yip-yap/              # Yip Yap (server + client + shared)
+  decrypto/             # Decrypto (server + client + shared)
 
 apps/
   landing/         # games.jerpi.org hub page
@@ -44,7 +46,8 @@ pnpm install          # Install all workspace dependencies
 pnpm run dev:adtaboo  # Run Adtaboo server + client
 pnpm run dev:charades # Run Charades server + client
 pnpm run dev:cave     # Run Odes for Cave Men server + client
-pnpm run dev:castlefall # Run Castlefall server + client
+pnpm run dev:yip-yap  # Run Yip Yap server + client
+pnpm run dev:decrypto # Run Decrypto server + client
 pnpm run dev:landing  # Run landing page
 ```
 

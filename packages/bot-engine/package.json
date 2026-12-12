@@ -14,7 +14,7 @@
     "smoke:interference": "tsx src/smoke/interference-smoke.ts"
   },
   "dependencies": {
-    "@games/castlefall-shared": "workspace:*",
+    "@games/yip-yap-shared": "workspace:*",
     "@games/interference-shared": "workspace:*",
     "socket.io-client": "^4.8.0",
     "tsx": "^4.19.0"

@@ -38,7 +38,7 @@ Prefer the bots moving on their own, only slower? Add `--slow 3` to a normal run
 
 Bots in Interference do not try to play well. They only put in input wherever the game waits on someone other than you: clues, opponent skips, guesses and team joins happen within a couple of seconds. Steps you can do yourself (toggling clues, lock in, next round) are left to you. A bot steps in only when you are not in the way (for example you are the guesser), or after a generous wait: 20s in REVIEW whenever you are in the round and can toggle clues, even as an opponent who cannot lock in, and 12s on the result screen.
 
-1. `pnpm run dev:interference`, open http://localhost:5176 and create a room. You are host and first in join order.
+1. `pnpm run dev:interference`, open http://localhost:5179 and create a room. You are host and first in join order.
 2. In the lobby turn both timers off, so nothing moves on without you.
 3. Pick a mode below, then add bots from a second terminal with the room code and press start.
 
@@ -78,12 +78,12 @@ Rematch: at GAME_OVER change settings and start again. If you reloaded your tab 
 
 ## Fill a room while you play
 
-1. Start the game as usual, for example `pnpm run dev:castlefall`.
+1. Start the game as usual, for example `pnpm run dev:yip-yap`.
 2. Open the client, create a room, note the 4 letter code.
 3. In another terminal:
 
 ```bash
-pnpm run bots -- --game castlefall --room ABCD --count 4
+pnpm run bots -- --game yip-yap --room ABCD --count 4
 ```
 
 Bots join as `Bot 1`, `Bot 2`, ... and act with human like delays (0.6s to 2.5s). Press Ctrl+C to remove them: every bot sends `room:leave`, waits a moment for it to reach the server, then disconnects. In the lobby or at game over they drop off the roster. Mid game the server soft removes them: they are marked removed and skipped like disconnected players, the server broadcasts `room:player-left`, and they are deleted when the next game starts or the room returns to the lobby. A second Ctrl+C exits at once without leaving.
@@ -92,7 +92,7 @@ Kicking a bot from the host's roster stops only that bot; the others keep playin
 
 A bot that loses its connection reconnects, rejoins its seat, and issues again whatever the game still needs from it, so an action dropped by the outage is not lost. Bot names must be unique in the room: the server refuses a join with the name of a connected player ("That name is taken") and treats it as a reconnect when that player is offline, so a second bots process in the same room needs `--name-prefix`.
 
-Castlefall bots play every role in fill mode too: after 20 to 60 seconds a bot that is not out claps (unless someone clapped first), picks random teammates and locks in, guesses along with its team (all guessing bots pick the same word that is not their own), and taps Ready on the result screen. In solo mode the host bot also sets a 5 second guess timer and deals the first round; later rounds deal by the ready majority.
+Yip Yap bots play every role in fill mode too: after 20 to 60 seconds a bot that is not out claps (unless someone clapped first), picks random teammates and locks in, guesses along with its team (all guessing bots pick the same word that is not their own), and taps Ready on the result screen. In solo mode the host bot also sets a 5 second guess timer and deals the first round; later rounds deal by the ready majority.
 
 ## Step mode
 
@@ -108,7 +108,7 @@ How `bots:next` finds the session: the stepping process opens a control server o
 ## Solo smoke runs
 
 ```bash
-pnpm run bots -- --game castlefall --solo --fast --seed 1
+pnpm run bots -- --game yip-yap --solo --fast --seed 1
 ```
 
 Bot 1 creates the room and acts as host (settings, start, next round), the other bots join, and the game runs until the strategy's `isGameOver(state)` is true. Exit code 0 on game over. Exit code 1 with a message on timeout (`--timeout`, seconds), on stall (no event for `--stall` seconds), or when a bot cannot join or loses its seat (kicked or taken over). Bots send `room:leave` when the run ends.
@@ -246,7 +246,7 @@ export const quizStrategy: BotStrategy<QuizState> = {
 ```ts
 // src/strategies/index.ts
 export const strategies: Record<string, StrategyFactory> = {
-  castlefall: withoutOptions(castlefallStrategy),
+  'yip-yap': withoutOptions(yipYapStrategy),
   interference: (options) => createInterferenceStrategy(parseInterferenceOptions(options)) as BotStrategy<unknown>,
   quiz: withoutOptions(quizStrategy),
 };
@@ -261,11 +261,11 @@ If the strategy imports constants or types from a game's shared package, add it 
 `runSolo` and `runBots` are exported for end to end tests:
 
 ```ts
-import { castlefallStrategy, FAST_TIMING, runSolo } from '@games/bot-engine';
+import { yipYapStrategy, FAST_TIMING, runSolo } from '@games/bot-engine';
 
 await runSolo({
   url,
-  strategy: castlefallStrategy,
+  strategy: yipYapStrategy,
   count: 4,
   seed: 1,
   timing: FAST_TIMING,

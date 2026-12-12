@@ -22,9 +22,9 @@ export default function Timer({ endTime, duration = 60 }: { endTime: number; dur
       <motion.div
         variants={timerUrgencyVariants}
         animate={timerUrgency(remaining)}
-        className={`text-center font-display text-5xl tracking-wider ${isLow ? 'text-red-400' : 'text-white'}`}
+        className={`h-[3.75rem] text-center font-display text-5xl leading-none tracking-wider [font-variant-numeric:tabular-nums] ${isLow ? 'text-red-400' : 'text-white'}`}
       >
-        {remaining}
+        <span className="inline-block min-w-[2.5ch]">{remaining}</span>
       </motion.div>
       <div className="w-full h-1 bg-surface-raised rounded-full mt-2 overflow-hidden">
         <div

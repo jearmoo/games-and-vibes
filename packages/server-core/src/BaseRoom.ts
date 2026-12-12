@@ -50,6 +50,7 @@ export abstract class BaseRoom<P extends BasePlayer = BasePlayer> {
     if (this.isGameActive()) {
       player.connected = false;
       player.removed = true;
+      player.removedReason = 'left';
       player.socketId = '';
     } else {
       this.players.delete(id);
@@ -63,7 +64,10 @@ export abstract class BaseRoom<P extends BasePlayer = BasePlayer> {
   /** Host kick. A kick during a game also bars the player from rejoining until the room is back in the lobby. */
   kickPlayer(id: string): boolean {
     if (this.isGameActive() && this.players.has(id)) this.kickedIds.add(id);
-    return this.removePlayer(id);
+    const removed = this.removePlayer(id);
+    const seat = this.players.get(id);
+    if (seat?.removed) seat.removedReason = 'kicked';
+    return removed;
   }
 
   isKicked(id: string): boolean {
@@ -158,6 +162,7 @@ export abstract class BaseRoom<P extends BasePlayer = BasePlayer> {
         connected: p.connected,
         disconnectedAt: p.disconnectedAt,
         removed: p.removed,
+        removedReason: p.removedReason,
       })),
       ...this.serializeSeatRules(),
       ...this.serializeGameState(),
@@ -174,7 +179,15 @@ export abstract class BaseRoom<P extends BasePlayer = BasePlayer> {
     this.hostHandback = data.hostHandback ?? null;
   }
 
-  restorePlayers(data: { players?: Array<{ id: string; name: string; removed?: boolean; [key: string]: unknown }> }) {
+  restorePlayers(data: {
+    players?: Array<{
+      id: string;
+      name: string;
+      removed?: boolean;
+      removedReason?: 'left' | 'kicked';
+      [key: string]: unknown;
+    }>;
+  }) {
     for (const p of data.players ?? []) {
       this.players.set(p.id, {
         id: p.id,
@@ -183,6 +196,7 @@ export abstract class BaseRoom<P extends BasePlayer = BasePlayer> {
         connected: false,
         disconnectedAt: Date.now(),
         removed: p.removed ?? false,
+        removedReason: p.removedReason,
       } as P);
     }
   }

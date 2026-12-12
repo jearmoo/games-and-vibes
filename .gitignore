@@ -37,3 +37,4 @@ __pycache__/
 
 # Claude Code runtime lock
 .claude/scheduled_tasks.lock
+.venv/

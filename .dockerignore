@@ -3,5 +3,5 @@
 **/*.tmp
 **/.env
 **/data
-!games/castlefall/server/data
+!games/yip-yap/server/data
 .git

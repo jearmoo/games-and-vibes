@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { useGameStore, useIsHost, useMyPlayer, useTeamName } from '../store';
 import type { TeamId, Player } from '../store';
 import { socket } from '../socket';
-import { ConfirmModal, fadeInMotion } from '@games/client-core';
+import { ConfirmModal, RoomQrButton, fadeInMotion } from '@games/client-core';
 import LeaveRoomButton from './LeaveRoomButton';
 import {
   DndContext,
@@ -41,9 +41,10 @@ export default function LobbyScreen() {
     setTimerInput(String(settings.timerSeconds));
   }, [settings.timerSeconds]);
 
-  const shareUrl = `${window.location.origin}/${roomCode}`;
+  const shareUrl = roomCode ? `${window.location.origin}/${roomCode}` : '';
   const [copied, setCopied] = useState(false);
   const handleCopy = useCallback(() => {
+    if (!shareUrl) return;
     navigator.clipboard?.writeText(shareUrl).then(() => {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
@@ -96,9 +97,16 @@ export default function LobbyScreen() {
 
       {/* Compact header row 2: copy link + settings summary */}
       <div className="flex items-center justify-between">
-        <button onClick={handleCopy} className="text-indigo-400 text-xs hover:text-indigo-300 transition-colors">
-          {copied ? 'Copied!' : 'Copy link'}
-        </button>
+        <div className="flex items-center gap-3">
+          <button onClick={handleCopy} className="text-indigo-400 text-xs hover:text-indigo-300 transition-colors">
+            {copied ? 'Copied!' : 'Copy link'}
+          </button>
+          <RoomQrButton
+            roomCode={roomCode}
+            shareUrl={shareUrl}
+            className="text-indigo-400 text-xs hover:text-indigo-300 transition-colors"
+          />
+        </div>
         {host ? (
           <button
             data-testid="lobby-settings-trigger"
@@ -368,6 +376,8 @@ function TeamColumn({
   onSetMaster: (id: string) => void;
   isDragActive: boolean;
 }) {
+  // The current TM of this team may pass the role to another teammate; host may set either team.
+  const canSetMaster = isHost || (myId === tabooMasterId && myTeam === team);
   const teamName = useTeamName(team);
   const [editing, setEditing] = useState(false);
   const [nameInput, setNameInput] = useState(teamName);
@@ -456,13 +466,13 @@ function TeamColumn({
             actions={
               <span className="flex items-center gap-1.5 shrink-0">
                 {p.id === tabooMasterId && <span className="text-accent text-[10px] font-medium">TM</span>}
-                {isHost && p.id !== tabooMasterId && (
+                {canSetMaster && p.id !== tabooMasterId && (
                   <button
                     data-testid={`lobby-set-tm-${p.name}`}
                     onClick={() => onSetMaster(p.id)}
                     className="text-[10px] text-gray-400 hover:text-white transition-colors"
                   >
-                    Set TM
+                    {isHost ? 'Set TM' : 'Pass TM'}
                   </button>
                 )}
                 {isHost && p.id !== hostId && (

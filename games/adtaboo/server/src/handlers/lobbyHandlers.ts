@@ -113,10 +113,20 @@ export function registerAdtabooLobbyHandlers(ctx: SocketContext<AdtabooRoom>) {
     const playerId = ctx.getPlayerId();
     if (!playerId) return;
     const room = rooms.getRoomForPlayer(playerId);
-    if (!room || room.hostId !== playerId) return;
+    if (!room) return;
+    const isHost = room.hostId === playerId;
+    // The current TM may pass their own role to another teammate (but not change the
+    // opposing team's TM). Host retains full control over both slots.
+    const isCurrentTm = room.tabooMasters[team] === playerId;
+    if (!isHost && !isCurrentTm) return;
     if (!room.setTabooMaster(team, masterId)) return;
     broadcastTabooMasters({ room, emitter: io });
-    logger.info('room', 'Taboo master set', { room: room.code, team, master: room.getPlayer(masterId)?.name });
+    logger.info('room', 'Taboo master set', {
+      room: room.code,
+      team,
+      master: room.getPlayer(masterId)?.name,
+      by: isHost ? 'host' : 'previous-tm',
+    });
   });
 
   socket.on(

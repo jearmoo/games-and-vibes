@@ -16,7 +16,7 @@ export { Bot, type BotOptions } from './bot.js';
 export { runBots, runSolo, type BotSwarm, type RunBotsOptions, type RunSoloOptions } from './swarm.js';
 export { GAME_SERVER_PORTS, defaultServerUrl } from './game-server-ports.js';
 export { strategies } from './strategies/index.js';
-export { castlefallStrategy, type CastlefallBotState } from './strategies/castlefall.js';
+export { yipYapStrategy, type YipYapBotState } from './strategies/yip-yap.js';
 export {
   DEFAULT_INTERFERENCE_BOT_OPTIONS,
   INTERFERENCE_CLUE_POOL,

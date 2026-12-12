@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { motion } from 'motion/react';
-import { ConfirmModal } from '@games/client-core';
+import { ConfirmModal, RoomQrButton } from '@games/client-core';
 import {
   buildDeck,
   dealStatus,
@@ -35,6 +35,7 @@ export default function LobbyScreen() {
   const [copied, setCopied] = useState(false);
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [kickTarget, setKickTarget] = useState<{ id: string; name: string } | null>(null);
+  const shareUrl = `${window.location.origin}/${room.code}`;
 
   // Everyone seated is dealt a card, online or not, so the counts use the whole roster.
   const playerCount = room.players.length;
@@ -45,8 +46,7 @@ export default function LobbyScreen() {
   const status = dealStatus({ deck, playerCount });
 
   function copyLink(): void {
-    const url = `${window.location.origin}/${room.code}`;
-    navigator.clipboard?.writeText(url).then(
+    navigator.clipboard?.writeText(shareUrl).then(
       () => {
         setCopied(true);
         setTimeout(() => setCopied(false), 1500);
@@ -66,9 +66,12 @@ export default function LobbyScreen() {
               <div className="font-display text-4xl tracking-[0.3em] text-accent">{room.code}</div>
               <div className="text-accent/80 text-xs mt-1 h-4">{copied ? 'Link copied!' : ''}</div>
             </button>
-            <button onClick={() => setConfirmLeave(true)} className="btn-ghost btn-ghost-sm">
-              Leave
-            </button>
+            <div className="flex items-center gap-2">
+              <RoomQrButton roomCode={room.code} shareUrl={shareUrl} className="btn-ghost btn-ghost-sm" />
+              <button onClick={() => setConfirmLeave(true)} className="btn-ghost btn-ghost-sm">
+                Leave
+              </button>
+            </div>
           </div>
 
           {/* Players */}

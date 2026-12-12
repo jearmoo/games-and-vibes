@@ -5,12 +5,12 @@
       "name": "interference",
       "runtimeExecutable": "pnpm",
       "runtimeArgs": ["run", "dev:interference"],
-      "port": 5176
+      "port": 5179
     },
     {
-      "name": "castlefall",
+      "name": "yip-yap",
       "runtimeExecutable": "pnpm",
-      "runtimeArgs": ["run", "dev:castlefall"],
+      "runtimeArgs": ["run", "dev:yip-yap"],
       "port": 5178
     }
   ]

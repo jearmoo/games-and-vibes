@@ -15,6 +15,8 @@ export interface LobbyCallbacks<T extends BaseRoom> {
   onMidGameJoin?: (room: T, playerId: string, io: SocketContext<T>['io']) => void;
   /** Called after a player is kicked by the host or leaves with room:leave. Use for game-specific role reassignment. */
   onPlayerKicked?: (room: T, playerId: string, io: SocketContext<T>['io']) => void;
+  /** Called after lobby host ownership is manually transferred. */
+  onHostTransferred?: (room: T, oldHostId: string, newHostId: string, io: SocketContext<T>['io']) => void;
 }
 
 function validatePlayerName(name: unknown): string | null {
@@ -34,6 +36,13 @@ function claimHostIfOffline({ io, room, playerId }: { io: SocketContext['io']; r
   logger.info('room', 'Host claimed by joiner (previous host offline)', { room: room.code, playerId });
 }
 
+function validateCustomRoomCode(roomCode: unknown): string | null {
+  if (roomCode === undefined || roomCode === null || roomCode === '') return null;
+  if (typeof roomCode !== 'string') return null;
+  const normalized = roomCode.trim().toUpperCase();
+  return /^[A-Z0-9]{4}$/.test(normalized) ? normalized : null;
+}
+
 export const NAME_TAKEN_MESSAGE = 'That name is taken in this room. Pick another name.';
 export const KICKED_REJOIN_MESSAGE =
   'The host removed you from this game. You can rejoin once the room is back in the lobby.';
@@ -41,15 +50,24 @@ export const KICKED_REJOIN_MESSAGE =
 export function registerLobbyHandlers<T extends BaseRoom>(ctx: SocketContext<T>, callbacks: LobbyCallbacks<T>) {
   const { io, socket, rooms, metrics } = ctx;
 
-  socket.on('room:create', ({ playerName }: { playerName: string }) => {
+  socket.on('room:create', ({ playerName, roomCode }: { playerName: string; roomCode?: string }) => {
     const validName = validatePlayerName(playerName);
     if (!validName) {
       socket.emit('room:error', { message: 'Player name is required' });
       return;
     }
+    const validRoomCode = validateCustomRoomCode(roomCode);
+    if (roomCode && !validRoomCode) {
+      socket.emit('room:error', { message: 'Custom room code must be 4 letters or numbers.' });
+      return;
+    }
+    if (validRoomCode && rooms.getRoom(validRoomCode)) {
+      socket.emit('room:error', { message: 'That room code is already taken.' });
+      return;
+    }
     const playerId = randomUUID();
     ctx.setPlayerId(playerId);
-    const room = rooms.createRoom(playerId);
+    const room = rooms.createRoom(playerId, validRoomCode ?? undefined);
     room.addPlayer(playerId, validName, socket.id);
     rooms.trackPlayer(playerId, room.code);
     socket.join(room.code);
@@ -97,6 +115,8 @@ export function registerLobbyHandlers<T extends BaseRoom>(ctx: SocketContext<T>,
         existing.socketId = socket.id;
         existing.disconnectedAt = undefined;
         existing.removed = false;
+        existing.removedReason = undefined;
+        room.touch();
         if (oldSocketId && oldSocketId !== socket.id) {
           const oldSocket = io.sockets.sockets.get(oldSocketId);
           if (oldSocket) {
@@ -219,5 +239,29 @@ export function registerLobbyHandlers<T extends BaseRoom>(ctx: SocketContext<T>,
       players: room.playerDTOs(),
     });
     logger.info('room', 'Player kicked by host', { room: room.code, player: targetName });
+  });
+
+  socket.on('host:transfer', ({ targetId }: { targetId: string }) => {
+    const playerId = ctx.getPlayerId();
+    if (!playerId) return;
+    const room = rooms.getRoomForPlayer(playerId);
+    if (!room) return;
+    if (room.isGameActive()) return;
+    if (room.hostId !== playerId) return;
+    if (targetId === playerId) return;
+
+    const target = room.getPlayer(targetId);
+    if (!target || target.removed) return;
+
+    const oldHostId = playerId;
+    room.transferHostTo(target.id);
+    room.touch();
+    io.to(room.code).emit('room:host-updated', { hostId: target.id, room: room.toDTO() });
+    callbacks.onHostTransferred?.(room, oldHostId, target.id, io);
+    logger.info('room', 'Host transferred room ownership', {
+      room: room.code,
+      from: room.getPlayer(playerId)?.name,
+      to: target.name,
+    });
   });
 }

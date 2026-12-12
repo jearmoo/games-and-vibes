@@ -6,8 +6,8 @@ const parse = (argv: string[]) => parseCliArgs({ argv, now: NOW });
 
 describe('parseCliArgs', () => {
   it('parses a fill run with defaults', () => {
-    expect(parse(['--game', 'castlefall', '--room', 'abcd'])).toEqual({
-      game: 'castlefall',
+    expect(parse(['--game', 'yip-yap', '--room', 'abcd'])).toEqual({
+      game: 'yip-yap',
       url: 'http://localhost:4070',
       count: DEFAULT_BOT_COUNT,
       solo: false,
@@ -41,7 +41,7 @@ describe('parseCliArgs', () => {
   });
 
   it('strips the leading -- that pnpm forwards', () => {
-    expect(parse(['--', '--game', 'castlefall', '--solo']).solo).toBe(true);
+    expect(parse(['--', '--game', 'yip-yap', '--solo']).solo).toBe(true);
   });
 
   it('parses a solo run with every flag', () => {
@@ -78,13 +78,11 @@ describe('parseCliArgs', () => {
 
   it('rejects missing or conflicting flags', () => {
     expect(() => parse(['--room', 'ABCD'])).toThrow('--game is required');
-    expect(() => parse(['--game', 'castlefall'])).toThrow('--room is required');
-    expect(() => parse(['--game', 'castlefall', '--solo', '--room', 'ABCD'])).toThrow('cannot be combined');
-    expect(() => parse(['--game', 'castlefall', '--solo', '--count', '0'])).toThrow(
-      '--count must be a positive integer',
-    );
-    expect(() => parse(['--game', 'castlefall', '--solo', '--seed', 'x'])).toThrow('--seed must be an integer');
-    expect(() => parse(['--game', 'castlefall', '--solo', '--bogus'])).toThrow();
+    expect(() => parse(['--game', 'yip-yap'])).toThrow('--room is required');
+    expect(() => parse(['--game', 'yip-yap', '--solo', '--room', 'ABCD'])).toThrow('cannot be combined');
+    expect(() => parse(['--game', 'yip-yap', '--solo', '--count', '0'])).toThrow('--count must be a positive integer');
+    expect(() => parse(['--game', 'yip-yap', '--solo', '--seed', 'x'])).toThrow('--seed must be an integer');
+    expect(() => parse(['--game', 'yip-yap', '--solo', '--bogus'])).toThrow();
   });
 
   it('parses step mode, its control port and --slow', () => {

@@ -19,9 +19,10 @@ APPS=(
   "adtaboo|games/adtaboo|ADTABOO_SERVER_PORT|5173"
   "charades|games/charades|CHARADES_SERVER_PORT|5174"
   "tworooms|games/two-rooms-and-a-boom|TWOROOMS_SERVER_PORT|5175"
-  "interference|games/interference|INTERFERENCE_SERVER_PORT|5176"
+  "interference|games/interference|INTERFERENCE_SERVER_PORT|5179"
   "cave,odes|games/odes-for-cave-men|CAVE_SERVER_PORT|5177"
-  "castlefall|games/castlefall|CASTLEFALL_SERVER_PORT|5178"
+  "yip-yap,yipyap|games/yip-yap|YIPYAP_SERVER_PORT|5178"
+  "decrypto|games/decrypto|DECRYPTO_SERVER_PORT|5176"
   "landing|apps/landing||3000"
 )
 

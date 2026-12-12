@@ -7,7 +7,7 @@
  * this game's red/blue accent additions, layered on top.
  */
 
-/* Faint two-room glow over the shared surface base (Castlefall does the same
+/* Faint two-room glow over the shared surface base (Yip Yap does the same
    with its own tint, keeping the shared dark tone + noise overlay). */
 body {
   background-image:
