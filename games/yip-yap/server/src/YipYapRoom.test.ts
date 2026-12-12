@@ -234,15 +234,15 @@ describe('YipYapRoom', () => {
       expect(room.getPublicRoundState()!.guessing).toMatchObject({ clapperId: 'a2', namedIds: ['a1'], team: 2 });
     });
 
-    it('ends the round with no further points once every dealt in player is out', () => {
+    it('ends the round with only wrong clap points once every dealt in player is out', () => {
       const room = makeRound({ team1: ['a1'], team2: ['b1'] });
       clapAndLock({ room, clapper: 'a1', picks: ['b1'] });
       expect(room.phase).toBe(YipYapPhase.ROUND);
       clapAndLock({ room, clapper: 'b1', picks: ['a1'] });
       expect(room.phase).toBe(YipYapPhase.GAME_OVER);
       expect(room.getFullReveal().outcome).toBe('all-out');
-      expect(room.getPlayer('a1')!.points).toBe(10 + P.wrongClapClapper + P.wrongClapOpponent);
-      expect(room.getPlayer('b1')!.points).toBe(10 + P.wrongClapClapper + P.wrongClapOpponent);
+      expect(room.getPlayer('a1')!.points).toBe(10 + P.wrongClapClapper + P.wrongClapOpponent + P.wrongClapDecoy);
+      expect(room.getPlayer('b1')!.points).toBe(10 + P.wrongClapClapper + P.wrongClapOpponent + P.wrongClapDecoy);
     });
   });
 

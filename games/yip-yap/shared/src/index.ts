@@ -18,16 +18,17 @@ export type YipYapPhase = (typeof YipYapPhase)[keyof typeof YipYapPhase];
  */
 export const YIP_YAP_POINTS = {
   /** Right clap, other team failed to name the word. */
-  clapWonClapper: 3,
-  clapWonNamed: 2, // each teammate the clapper picked
-  clapWonTeammate: 1, // each other member of the clapper's team
+  clapWonClapper: 2,
+  clapWonNamed: 1, // each teammate the clapper picked
+  clapWonTeammate: 0, // each other member of the clapper's team
   /** Right clap, but the other team named the word. */
-  stolenClapper: 1,
-  stolenNamed: 0,
-  stealTeam: 2, // each member of the guessing team
-  stealLockedBonus: 1, // extra for each member who had locked in the right word
+  stolenClapper: -1,
+  stolenNamed: -1,
+  stealTeam: 1, // each member of the guessing team
+  stealLockedBonus: 0, // extra for each member who had locked in the right word
   /** Wrong clap. */
   wrongClapClapper: -2,
+  wrongClapDecoy: 1, // each opposing player the clapper picked by mistake, paid at round end so it never leaks teams mid round
   wrongClapOpponent: 0, // each opposing player, per wrong clap, paid at round end so it never leaks teams mid round
 } as const;
 
@@ -217,6 +218,10 @@ export function scoreRound(facts: RoundFacts): ScoreLine[] {
     if (clap.right) continue;
     const clapperTeam = teamOf.get(clap.clapperId);
     add({ playerId: clap.clapperId, source: 'wrongClapClapper', reason: 'Clapped wrong' });
+    for (const id of clap.selectedIds) {
+      if (teamOf.get(id) !== clapperTeam)
+        add({ playerId: id, source: 'wrongClapDecoy', reason: 'Fooled an opposing clapper' });
+    }
     for (const p of facts.players) {
       if (p.team !== clapperTeam)
         add({ playerId: p.id, source: 'wrongClapOpponent', reason: 'An opponent clapped wrong' });

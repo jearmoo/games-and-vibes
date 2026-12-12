@@ -57,7 +57,7 @@ describe('scoreRound', () => {
     });
   });
 
-  it('wrong clap: the clapper pays, each opposing player gets the opponent line, per wrong clap', () => {
+  it('wrong clap: the clapper pays, a wrongly picked opponent gets the decoy line, every opponent the opponent line', () => {
     const lines = scoreRound({
       players,
       claps: [
@@ -70,8 +70,8 @@ describe('scoreRound', () => {
       a1: P.wrongClapClapper,
       a2: P.wrongClapClapper,
       a3: 0,
-      b1: 2 * P.wrongClapOpponent,
-      b2: 2 * P.wrongClapOpponent,
+      b1: 2 * P.wrongClapOpponent + P.wrongClapDecoy,
+      b2: 2 * P.wrongClapOpponent + P.wrongClapDecoy,
       b3: 2 * P.wrongClapOpponent,
     });
   });
@@ -86,12 +86,28 @@ describe('scoreRound', () => {
       guess: { stolen: false, lockedRightIds: [] },
     });
     expect(totals(lines)).toEqual({
-      a1: P.clapWonClapper + P.wrongClapOpponent,
+      a1: P.clapWonClapper + P.wrongClapOpponent + P.wrongClapDecoy,
       a2: P.clapWonNamed + P.wrongClapOpponent,
       a3: P.clapWonTeammate + P.wrongClapOpponent,
       b1: 0,
       b2: 0,
       b3: P.wrongClapClapper,
+    });
+  });
+
+  it('a wrong clap that mixes a teammate and an opponent pays the decoy line only to the opponent', () => {
+    const lines = scoreRound({
+      players,
+      claps: [{ clapperId: 'a1', selectedIds: ['a2', 'b1'], right: false }],
+      guess: null,
+    });
+    expect(totals(lines)).toEqual({
+      a1: P.wrongClapClapper,
+      a2: 0,
+      a3: 0,
+      b1: P.wrongClapOpponent + P.wrongClapDecoy,
+      b2: P.wrongClapOpponent,
+      b3: P.wrongClapOpponent,
     });
   });
 
@@ -128,6 +144,7 @@ describe('scoreRound', () => {
         'stealTeam',
         'stealLockedBonus',
         'wrongClapClapper',
+        'wrongClapDecoy',
         'wrongClapOpponent',
       ].sort(),
     );

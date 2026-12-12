@@ -218,6 +218,7 @@ export default function LobbyScreen() {
 
 function HowItWorks({ claimSize }: { claimSize: number }) {
   const loss = Math.abs(YIP_YAP_POINTS.wrongClapClapper);
+  const decoyGain = YIP_YAP_POINTS.wrongClapDecoy;
   return (
     <div className="glass-card rounded-2xl border border-white/10 p-4">
       <div className="text-gray-400 text-xs tracking-widest uppercase mb-2">How it works</div>
@@ -230,7 +231,10 @@ function HowItWorks({ claimSize }: { claimSize: number }) {
           Think you know your team? Tap I clapped, pick {claimSize - 1} {claimSize - 1 === 1 ? 'teammate' : 'teammates'}{' '}
           in the app and lock in.
         </li>
-        <li>Wrong: you lose {loss} points and are out for the round. Play goes on.</li>
+        <li>
+          Wrong: you lose {loss} points and are out for the round.
+          {decoyGain > 0 && ` Each opponent you picked gains ${decoyGain} when the round ends.`} Play goes on.
+        </li>
         <li>
           Right: the other team gets one shot to name your word. Most of them must lock in the same word before the
           timer runs out.
