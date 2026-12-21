@@ -3,8 +3,8 @@
 
 Usage: python3 deploy.py <commit-sha>
 
-Checks out the given commit and rebuilds Docker containers, but only
-if the commit is newer than what is currently deployed.  Invoked by
+Checks out the given commit, pulls each service's CI-built image for it
+one at a time, then restarts the containers, but only if the commit is newer than what is currently deployed.  Invoked by
 listener.py as a subprocess — updates to this file take effect on the
 next deploy without restarting the listener service.
 
@@ -15,6 +15,7 @@ import logging
 import os
 import subprocess
 import sys
+import time
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
@@ -28,9 +29,16 @@ IMAGES = [
     'yip-yap',
     'two-rooms-and-a-boom',
     'decrypto',
+    'interference',
     'games-landing',
 ]
-DEPLOY_TIMEOUT = 900  # seconds; Pi Docker rebuilds can take 4-5 minutes
+# Images are built in CI (.github/workflows/ci.yml) and pushed to GHCR tagged
+# with the commit SHA; the Pi only pulls them. Building on the Pi took ~30 min
+# and wore on its SD card. Pulls go one service at a time to keep I/O gentle.
+IMAGE_REPO = 'ghcr.io/jearmoo/games-and-vibes'
+PULL_TIMEOUT = 600  # seconds, per service pull attempt
+PULL_ATTEMPTS = 2  # retry once: registry pulls occasionally flake (TLS timeouts)
+UP_TIMEOUT = 600  # seconds, for `docker compose up -d` once images are built
 
 # --- Logging (shared log file with listener) ---
 
@@ -47,15 +55,24 @@ logger.addHandler(file_handler)
 # --- Helpers ---
 
 def run_cmd(cmd: list[str], **kwargs) -> subprocess.CompletedProcess:
-    """Run a command, log and print its output, return the result."""
-    result = subprocess.run(
-        cmd,
-        cwd=kwargs.pop('cwd', REPO_DIR),
-        text=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        **kwargs,
-    )
+    """Run a command, log and print its output, return the result.
+
+    A timeout is reported as exit code 124 (like coreutils `timeout`) rather
+    than raised, so a hung build fails the deploy cleanly instead of crashing.
+    """
+    try:
+        result = subprocess.run(
+            cmd,
+            cwd=kwargs.pop('cwd', REPO_DIR),
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            **kwargs,
+        )
+    except subprocess.TimeoutExpired as e:
+        output = e.output.decode(errors='replace') if isinstance(e.output, bytes) else (e.output or '')
+        result = subprocess.CompletedProcess(cmd, 124, stdout=output)
+        log_and_print(f'Timed out after {e.timeout}s: {" ".join(cmd)}')
     if result.stdout:
         for line in result.stdout.strip().splitlines():
             logger.info('  %s', line)
@@ -140,16 +157,82 @@ def deploy(target_sha: str) -> int:
         log_and_print(f'git reset --hard failed (exit {result.returncode})')
         return result.returncode
 
-    log_and_print('Rebuilding all services...')
-    env = {**os.environ, 'GIT_COMMIT': target_sha}
-    result = run_cmd(['docker', 'compose', 'up', '--build', '-d'], env=env, timeout=DEPLOY_TIMEOUT)
+    # IMAGE_TAG selects the CI-built image for this commit in docker-compose.yml
+    env = {**os.environ, 'GIT_COMMIT': target_sha, 'IMAGE_TAG': target_sha}
+    code = pull_services(env)
+    if code != 0:
+        return code
 
+    # Old containers keep serving until every image is pulled; only now swap.
+    log_and_print('Starting containers...')
+    result = run_cmd(['docker', 'compose', 'up', '-d', '--no-build'], env=env, timeout=UP_TIMEOUT)
     if result.returncode != 0:
-        log_and_print(f'docker compose failed (exit {result.returncode})')
-    else:
-        log_and_print('Deploy complete.')
+        log_and_print(f'docker compose up failed (exit {result.returncode})')
+        return result.returncode
 
-    return result.returncode
+    tag_as_latest(env, target_sha)
+    remove_old_images(target_sha)
+    log_and_print('Deploy complete.')
+    return 0
+
+
+def pull_services(env: dict[str, str]) -> int:
+    """Pull every compose service's image for this commit, one at a time."""
+    result = run_cmd(['docker', 'compose', 'config', '--services'], env=env)
+    if result.returncode != 0:
+        log_and_print(f'docker compose config failed (exit {result.returncode})')
+        return result.returncode
+    services = result.stdout.split()
+
+    for service in services:
+        for attempt in range(1, PULL_ATTEMPTS + 1):
+            log_and_print(f'Pulling {service} (attempt {attempt}/{PULL_ATTEMPTS})...')
+            started = time.monotonic()
+            result = run_cmd(['docker', 'compose', 'pull', '--quiet', service], env=env, timeout=PULL_TIMEOUT)
+            elapsed = time.monotonic() - started
+            if result.returncode == 0:
+                log_and_print(f'Pulled {service} in {elapsed:.0f}s')
+                break
+            log_and_print(f'Pull of {service} failed (exit {result.returncode}) after {elapsed:.0f}s')
+        else:
+            return result.returncode
+    return 0
+
+
+def tag_as_latest(env: dict[str, str], target_sha: str) -> None:
+    """Tag the deployed images :latest locally.
+
+    docker-compose.yml defaults IMAGE_TAG to latest, so a manual
+    `docker compose up -d` then runs exactly what was deployed. Without a
+    local :latest it would try to pull one, and if that pull failed Compose
+    would fall back to building on the Pi.
+    """
+    result = run_cmd(['docker', 'compose', 'config', '--services'], env=env)
+    if result.returncode != 0:
+        return
+    for service in result.stdout.split():
+        run_cmd(['docker', 'tag', f'{IMAGE_REPO}/{service}:{target_sha}', f'{IMAGE_REPO}/{service}:latest'])
+
+
+def remove_old_images(target_sha: str) -> None:
+    """Untag previous commits' images so they don't pile up on disk.
+
+    Keeps this commit's tags and the local :latest aliases of them.
+    Failures are logged and ignored: a leftover image is harmless.
+    """
+    result = run_cmd([
+        'docker', 'images', '--format', '{{.Repository}}:{{.Tag}}',
+        '--filter', f'reference={IMAGE_REPO}/*',
+    ])
+    if result.returncode != 0:
+        return
+    old = [
+        ref for ref in result.stdout.split()
+        if not ref.endswith((f':{target_sha}', ':latest'))
+    ]
+    if old:
+        log_and_print(f'Removing {len(old)} old image tag(s)...')
+        run_cmd(['docker', 'rmi', *old])
 
 
 if __name__ == '__main__':

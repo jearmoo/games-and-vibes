@@ -46,8 +46,6 @@ RUN pnpm --filter @games/<name>-client build
 
 ```dockerfile
 FROM node:22-alpine
-ARG GIT_COMMIT=unknown
-LABEL org.opencontainers.image.revision=$GIT_COMMIT
 RUN corepack enable
 WORKDIR /app
 
@@ -69,6 +67,8 @@ ENV NODE_ENV=production
 ENV PORT=<port>
 EXPOSE <port>
 WORKDIR /app/games/<name>/server
+ARG GIT_COMMIT=unknown
+LABEL org.opencontainers.image.revision=$GIT_COMMIT
 CMD ["node", "dist/index.js"]
 ```
 
@@ -76,7 +76,7 @@ Key details:
 
 - Client build output goes to `games/<name>/server/public` — Express serves it as static files
 - Production stage does NOT include `client-core` or `client/` — only the built assets
-- The `GIT_COMMIT` label enables the deploy script to skip rebuilds when already current
+- The `GIT_COMMIT` label enables the deploy script to skip rebuilds when already current. Keep its `ARG`/`LABEL` at the end of the final stage: a build arg invalidates every layer after it, so placing it earlier reruns `pnpm install` on every commit
 - **GA flow**: `GA_MEASUREMENT_ID` build arg → `VITE_GA_ID` env var → Vite substitutes `%VITE_GA_ID%` in `index.html` → gtag script loads conditionally. Set `game_name` in the `gtag('config', ...)` call to distinguish games in Analytics.
 
 ## 2. Docker Compose

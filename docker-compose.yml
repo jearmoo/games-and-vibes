@@ -1,6 +1,7 @@
 name: games
 services:
   adtaboo:
+    image: ghcr.io/jearmoo/games-and-vibes/adtaboo:${IMAGE_TAG:-latest}
     build:
       context: .
       dockerfile: games/adtaboo/Dockerfile
@@ -26,6 +27,7 @@ services:
         max-file: "5"
 
   charades:
+    image: ghcr.io/jearmoo/games-and-vibes/charades:${IMAGE_TAG:-latest}
     build:
       context: .
       dockerfile: games/charades/Dockerfile
@@ -47,6 +49,7 @@ services:
         max-file: "3"
 
   odes-for-cave-men:
+    image: ghcr.io/jearmoo/games-and-vibes/odes-for-cave-men:${IMAGE_TAG:-latest}
     build:
       context: .
       dockerfile: games/odes-for-cave-men/Dockerfile
@@ -72,6 +75,7 @@ services:
         max-file: "5"
 
   yip-yap:
+    image: ghcr.io/jearmoo/games-and-vibes/yip-yap:${IMAGE_TAG:-latest}
     build:
       context: .
       dockerfile: games/yip-yap/Dockerfile
@@ -97,6 +101,7 @@ services:
         max-file: "5"
 
   two-rooms-and-a-boom:
+    image: ghcr.io/jearmoo/games-and-vibes/two-rooms-and-a-boom:${IMAGE_TAG:-latest}
     build:
       context: .
       dockerfile: games/two-rooms-and-a-boom/Dockerfile
@@ -122,6 +127,7 @@ services:
         max-file: "5"
 
   decrypto:
+    image: ghcr.io/jearmoo/games-and-vibes/decrypto:${IMAGE_TAG:-latest}
     build:
       context: .
       dockerfile: games/decrypto/Dockerfile
@@ -146,7 +152,34 @@ services:
         max-size: "10m"
         max-file: "5"
 
+  interference:
+    image: ghcr.io/jearmoo/games-and-vibes/interference:${IMAGE_TAG:-latest}
+    build:
+      context: .
+      dockerfile: games/interference/Dockerfile
+      args:
+        GA_MEASUREMENT_ID: ${GA_MEASUREMENT_ID:-}
+        GIT_COMMIT: ${GIT_COMMIT:-unknown}
+    env_file: .env
+    container_name: interference
+    restart: unless-stopped
+    stop_grace_period: 30s
+    ports:
+      - "4100:4100"
+    volumes:
+      - ./games/interference/data:/data
+    environment:
+      - NODE_ENV=production
+      - PORT=4100
+      - LOG_LEVEL=info
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
   landing:
+    image: ghcr.io/jearmoo/games-and-vibes/landing:${IMAGE_TAG:-latest}
     build:
       context: .
       dockerfile: apps/landing/Dockerfile

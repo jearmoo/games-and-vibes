@@ -81,7 +81,7 @@ pnpm monorepo for a multi-game party platform. Three layers: shared packages, ga
 
 ## Deployment
 
-- Docker Compose at repo root with per-game containers
+- Docker Compose at repo root with per-game containers. Images are built in CI on an arm64 runner and pushed to GHCR; the Pi only pulls them (see `scripts/deploy/README.md`)
 - Cloudflared tunnel routes subdomains to localhost ports
 - Adtaboo: port 4040, adtaboo.jerpi.org
 - Charades: port 4050, charades.jerpi.org
@@ -89,7 +89,7 @@ pnpm monorepo for a multi-game party platform. Three layers: shared packages, ga
 - Yip Yap: port 4070, yipyap.jerpi.org
 - Two Rooms and a Boom: port 4080, tworooms.jerpi.org
 - Decrypto: port 4090, decrypto.jerpi.org
-- Interference: port 4100, interference.jerpi.org (not yet deployed)
+- Interference: port 4100, interference.jerpi.org
 - Landing: port 3000, games.jerpi.org
 
 ## Code Style

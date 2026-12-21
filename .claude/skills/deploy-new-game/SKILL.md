@@ -69,6 +69,7 @@ Stateful game (has RoomManager + MetricsCollector):
 
 ```yaml
 <name>:
+  image: ghcr.io/jearmoo/games-and-vibes/<name>:${IMAGE_TAG:-latest}
   build:
     context: .
     dockerfile: games/<name>/Dockerfile
@@ -98,6 +99,7 @@ Stateless game (no persistence):
 
 ```yaml
 <name>:
+  image: ghcr.io/jearmoo/games-and-vibes/<name>:${IMAGE_TAG:-latest}
   build:
     context: .
     dockerfile: games/<name>/Dockerfile
@@ -120,12 +122,14 @@ Stateless game (no persistence):
 
 ### 4. CI Workflow
 
-**Modify** `.github/workflows/ci.yml` — add in the `docker` job:
+**Modify** `.github/workflows/ci.yml` — add an entry to the `docker` job's matrix. CI builds and pushes the image to GHCR; the Pi only pulls it, so a service missing here makes every deploy fail:
 
 ```yaml
-- name: Build <name> image
-  run: docker build -f games/<name>/Dockerfile -t <name> .
+- service: <service-name>   # must match the docker-compose.yml service key
+  dockerfile: games/<name>/Dockerfile
 ```
+
+The first push creates a private GHCR package. The Pi pulls with the `read:packages` login described in `scripts/deploy/README.md`, so nothing else is needed.
 
 ### 5. Deploy Script
 

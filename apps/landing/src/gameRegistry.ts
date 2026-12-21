@@ -84,10 +84,10 @@ export const games: GameEntry[] = [
     id: 'interference',
     name: 'Interference',
     tagline: 'One word clues. Matching clues cancel out.',
-    url: '#',
+    url: 'https://interference.jerpi.org',
     playerCount: '3+ players',
     accentColor: '#0ea5e9',
     accentGlow: 'rgba(14, 165, 233, 0.4)',
-    available: false,
+    available: true,
   },
 ];
