@@ -70,7 +70,7 @@ jobs:
           path: games/*/e2e/playwright-report/
           retention-days: 14
 
-  docker:
+  docker-build:
     # Images are built here, not on the Pi: building on the Pi took ~30 min and
     # wore on its SD card. The Pi is arm64, so build natively on an arm runner;
     # pushes to GHCR happen on main only, and deploy.py pulls the commit's tag.
@@ -125,6 +125,16 @@ jobs:
             GA_MEASUREMENT_ID=${{ vars.GA_MEASUREMENT_ID }}
           cache-from: type=gha,scope=${{ matrix.service }}
           cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+
+  # The main branch ruleset requires a check named `docker`; matrix legs report
+  # as `docker-build (<service>, ...)`, so this job stands in for all of them.
+  docker:
+    if: always()
+    needs: [docker-build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every image build to succeed
+        run: test "${{ needs.docker-build.result }}" = success
 
   deploy:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'

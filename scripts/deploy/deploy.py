@@ -170,6 +170,7 @@ def deploy(target_sha: str) -> int:
         log_and_print(f'docker compose up failed (exit {result.returncode})')
         return result.returncode
 
+    tag_as_latest(env, target_sha)
     remove_old_images(target_sha)
     log_and_print('Deploy complete.')
     return 0
@@ -198,9 +199,25 @@ def pull_services(env: dict[str, str]) -> int:
     return 0
 
 
+def tag_as_latest(env: dict[str, str], target_sha: str) -> None:
+    """Tag the deployed images :latest locally.
+
+    docker-compose.yml defaults IMAGE_TAG to latest, so a manual
+    `docker compose up -d` then runs exactly what was deployed. Without a
+    local :latest it would try to pull one, and if that pull failed Compose
+    would fall back to building on the Pi.
+    """
+    result = run_cmd(['docker', 'compose', 'config', '--services'], env=env)
+    if result.returncode != 0:
+        return
+    for service in result.stdout.split():
+        run_cmd(['docker', 'tag', f'{IMAGE_REPO}/{service}:{target_sha}', f'{IMAGE_REPO}/{service}:latest'])
+
+
 def remove_old_images(target_sha: str) -> None:
     """Untag previous commits' images so they don't pile up on disk.
 
+    Keeps this commit's tags and the local :latest aliases of them.
     Failures are logged and ignored: a leftover image is harmless.
     """
     result = run_cmd([
@@ -209,7 +226,10 @@ def remove_old_images(target_sha: str) -> None:
     ])
     if result.returncode != 0:
         return
-    old = [ref for ref in result.stdout.split() if not ref.endswith(f':{target_sha}')]
+    old = [
+        ref for ref in result.stdout.split()
+        if not ref.endswith((f':{target_sha}', ':latest'))
+    ]
     if old:
         log_and_print(f'Removing {len(old)} old image tag(s)...')
         run_cmd(['docker', 'rmi', *old])

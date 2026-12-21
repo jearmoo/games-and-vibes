@@ -12,6 +12,10 @@ Webhook-triggered deployment for the games monorepo. A Python HTTP server listen
 
 Nothing is built on the Pi: building there took ~30 minutes, overran the deploy timeout, once hung the machine, and wore on its SD card. The old containers keep serving until every image is pulled.
 
+### Running containers by hand
+
+After each deploy, `deploy.py` tags the deployed images `:latest` locally, and `docker-compose.yml` defaults `IMAGE_TAG` to `latest`. So on the Pi a plain `docker compose up -d` (e.g. after a reboot or config change) runs exactly what was last deployed, without pulling or building. Never run `docker compose up --build` on the Pi.
+
 ### Registry access
 
 The GHCR packages are private, so the Pi's Docker is logged in to `ghcr.io` (credentials in `~/.docker/config.json`) with a GitHub token that has the `read:packages` scope. If pulls start failing with `denied` or `unauthorized`, refresh it:
