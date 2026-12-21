@@ -7,7 +7,9 @@ Webhook-triggered deployment for the games monorepo. A Python HTTP server listen
 1. Push to `main` triggers GitHub Actions CI
 2. CI calls an n8n webhook workflow (handles auth)
 3. n8n forwards the request to `localhost:9877`
-4. `deploy.py` pulls latest code, checks if Docker images need rebuilding, and runs `docker compose up --build -d` if so
+4. `deploy.py` pulls latest code, checks if Docker images need rebuilding, and if so builds each service's image one at a time (`docker compose build <service>`, retried once on failure) before swapping containers with `docker compose up -d --no-build`
+
+Builds are serial on purpose: building every image in parallel on the Pi overran the deploy timeout and once hung the machine. The old containers keep serving until every image is built.
 
 ### Smart Rebuild
 

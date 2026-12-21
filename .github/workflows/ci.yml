@@ -92,6 +92,8 @@ jobs:
 
       - name: Build decrypto image
         run: docker build -f games/decrypto/Dockerfile -t decrypto .
+      - name: Build interference image
+        run: docker build -f games/interference/Dockerfile -t interference .
 
       - name: Build two-rooms-and-a-boom image
         run: docker build -f games/two-rooms-and-a-boom/Dockerfile -t two-rooms-and-a-boom .

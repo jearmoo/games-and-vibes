@@ -37,8 +37,6 @@ RUN pnpm --filter @games/adtaboo-client build
 
 # Stage 2: Production
 FROM node:22-alpine
-ARG GIT_COMMIT=unknown
-LABEL org.opencontainers.image.revision=$GIT_COMMIT
 RUN corepack enable
 WORKDIR /app
 
@@ -62,4 +60,7 @@ ENV NODE_ENV=production
 ENV PORT=4040
 EXPOSE 4040
 WORKDIR /app/games/adtaboo/server
+# Last so a new commit doesn't invalidate the cached layers above
+ARG GIT_COMMIT=unknown
+LABEL org.opencontainers.image.revision=$GIT_COMMIT
 CMD ["node", "dist/index.js"]

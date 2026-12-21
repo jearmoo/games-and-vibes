@@ -22,12 +22,13 @@ RUN pnpm --filter @games/landing build
 
 # Stage 2: Serve with lightweight static server
 FROM node:22-alpine
-ARG GIT_COMMIT=unknown
-LABEL org.opencontainers.image.revision=$GIT_COMMIT
 RUN --mount=type=cache,target=/root/.npm \
     npm install -g serve
 COPY --from=build /app/apps/landing/dist /app/dist
 
 ENV PORT=3000
 EXPOSE 3000
+# Last so a new commit doesn't invalidate the cached layers above
+ARG GIT_COMMIT=unknown
+LABEL org.opencontainers.image.revision=$GIT_COMMIT
 CMD ["serve", "-s", "/app/dist", "-l", "3000"]

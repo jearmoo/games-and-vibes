@@ -3,8 +3,8 @@
 
 Usage: python3 deploy.py <commit-sha>
 
-Checks out the given commit and rebuilds Docker containers, but only
-if the commit is newer than what is currently deployed.  Invoked by
+Checks out the given commit, builds each service's image one at a time,
+then restarts the containers, but only if the commit is newer than what is currently deployed.  Invoked by
 listener.py as a subprocess — updates to this file take effect on the
 next deploy without restarting the listener service.
 
@@ -15,6 +15,7 @@ import logging
 import os
 import subprocess
 import sys
+import time
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
@@ -28,9 +29,15 @@ IMAGES = [
     'yip-yap',
     'two-rooms-and-a-boom',
     'decrypto',
+    'interference',
     'games-landing',
 ]
-DEPLOY_TIMEOUT = 900  # seconds; Pi Docker rebuilds can take 4-5 minutes
+# Images are built one service at a time: building all of them in parallel on
+# the Pi has blown past any sane timeout and once hard-hung the machine.
+# A cold build of one service has taken ~13 minutes, so each gets 30.
+BUILD_TIMEOUT = 1800  # seconds, per service build attempt
+BUILD_ATTEMPTS = 2  # retry once: base-image pulls from Docker Hub flake (TLS timeouts)
+UP_TIMEOUT = 600  # seconds, for `docker compose up -d` once images are built
 
 # --- Logging (shared log file with listener) ---
 
@@ -47,15 +54,24 @@ logger.addHandler(file_handler)
 # --- Helpers ---
 
 def run_cmd(cmd: list[str], **kwargs) -> subprocess.CompletedProcess:
-    """Run a command, log and print its output, return the result."""
-    result = subprocess.run(
-        cmd,
-        cwd=kwargs.pop('cwd', REPO_DIR),
-        text=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        **kwargs,
-    )
+    """Run a command, log and print its output, return the result.
+
+    A timeout is reported as exit code 124 (like coreutils `timeout`) rather
+    than raised, so a hung build fails the deploy cleanly instead of crashing.
+    """
+    try:
+        result = subprocess.run(
+            cmd,
+            cwd=kwargs.pop('cwd', REPO_DIR),
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            **kwargs,
+        )
+    except subprocess.TimeoutExpired as e:
+        output = e.output.decode(errors='replace') if isinstance(e.output, bytes) else (e.output or '')
+        result = subprocess.CompletedProcess(cmd, 124, stdout=output)
+        log_and_print(f'Timed out after {e.timeout}s: {" ".join(cmd)}')
     if result.stdout:
         for line in result.stdout.strip().splitlines():
             logger.info('  %s', line)
@@ -140,16 +156,43 @@ def deploy(target_sha: str) -> int:
         log_and_print(f'git reset --hard failed (exit {result.returncode})')
         return result.returncode
 
-    log_and_print('Rebuilding all services...')
     env = {**os.environ, 'GIT_COMMIT': target_sha}
-    result = run_cmd(['docker', 'compose', 'up', '--build', '-d'], env=env, timeout=DEPLOY_TIMEOUT)
+    code = build_services(env)
+    if code != 0:
+        return code
 
+    # Old containers keep serving until every image is built; only now swap.
+    log_and_print('Starting containers...')
+    result = run_cmd(['docker', 'compose', 'up', '-d', '--no-build'], env=env, timeout=UP_TIMEOUT)
     if result.returncode != 0:
-        log_and_print(f'docker compose failed (exit {result.returncode})')
-    else:
-        log_and_print('Deploy complete.')
+        log_and_print(f'docker compose up failed (exit {result.returncode})')
+        return result.returncode
 
-    return result.returncode
+    log_and_print('Deploy complete.')
+    return 0
+
+
+def build_services(env: dict[str, str]) -> int:
+    """Build every compose service's image, one service at a time."""
+    result = run_cmd(['docker', 'compose', 'config', '--services'], env=env)
+    if result.returncode != 0:
+        log_and_print(f'docker compose config failed (exit {result.returncode})')
+        return result.returncode
+    services = result.stdout.split()
+
+    for service in services:
+        for attempt in range(1, BUILD_ATTEMPTS + 1):
+            log_and_print(f'Building {service} (attempt {attempt}/{BUILD_ATTEMPTS})...')
+            started = time.monotonic()
+            result = run_cmd(['docker', 'compose', 'build', service], env=env, timeout=BUILD_TIMEOUT)
+            elapsed = time.monotonic() - started
+            if result.returncode == 0:
+                log_and_print(f'Built {service} in {elapsed:.0f}s')
+                break
+            log_and_print(f'Build of {service} failed (exit {result.returncode}) after {elapsed:.0f}s')
+        else:
+            return result.returncode
+    return 0
 
 
 if __name__ == '__main__':

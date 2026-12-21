@@ -31,8 +31,6 @@ RUN pnpm --filter @games/charades-client build
 
 # Stage 2: Production
 FROM node:22-alpine
-ARG GIT_COMMIT=unknown
-LABEL org.opencontainers.image.revision=$GIT_COMMIT
 RUN corepack enable
 WORKDIR /app
 
@@ -52,4 +50,7 @@ ENV NODE_ENV=production
 ENV PORT=4050
 EXPOSE 4050
 WORKDIR /app/games/charades/server
+# Last so a new commit doesn't invalidate the cached layers above
+ARG GIT_COMMIT=unknown
+LABEL org.opencontainers.image.revision=$GIT_COMMIT
 CMD ["node", "dist/index.js"]
