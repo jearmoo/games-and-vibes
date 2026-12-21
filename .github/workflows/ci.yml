@@ -71,35 +71,60 @@ jobs:
           retention-days: 14
 
   docker:
-    runs-on: ubuntu-latest
+    # Images are built here, not on the Pi: building on the Pi took ~30 min and
+    # wore on its SD card. The Pi is arm64, so build natively on an arm runner;
+    # pushes to GHCR happen on main only, and deploy.py pulls the commit's tag.
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - service: adtaboo
+            dockerfile: games/adtaboo/Dockerfile
+          - service: charades
+            dockerfile: games/charades/Dockerfile
+          - service: odes-for-cave-men
+            dockerfile: games/odes-for-cave-men/Dockerfile
+          - service: yip-yap
+            dockerfile: games/yip-yap/Dockerfile
+          - service: two-rooms-and-a-boom
+            dockerfile: games/two-rooms-and-a-boom/Dockerfile
+          - service: decrypto
+            dockerfile: games/decrypto/Dockerfile
+          - service: interference
+            dockerfile: games/interference/Dockerfile
+          - service: landing
+            dockerfile: apps/landing/Dockerfile
     steps:
       - uses: actions/checkout@v4
 
-      - name: Build adtaboo image
-        run: docker build -f games/adtaboo/Dockerfile -t adtaboo .
+      - uses: docker/setup-buildx-action@v3
 
-      - name: Build charades image
-        run: docker build -f games/charades/Dockerfile -t charades .
+      - name: Log in to GHCR
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build odes-for-cave-men image
-        run: docker build -f games/odes-for-cave-men/Dockerfile -t odes-for-cave-men .
-
-      - name: Build yip-yap image
-        run: docker build -f games/yip-yap/Dockerfile -t yip-yap .
-
-      - name: Build two-rooms-and-a-boom image
-        run: docker build -f games/two-rooms-and-a-boom/Dockerfile -t two-rooms-and-a-boom .
-
-      - name: Build decrypto image
-        run: docker build -f games/decrypto/Dockerfile -t decrypto .
-      - name: Build interference image
-        run: docker build -f games/interference/Dockerfile -t interference .
-
-      - name: Build two-rooms-and-a-boom image
-        run: docker build -f games/two-rooms-and-a-boom/Dockerfile -t two-rooms-and-a-boom .
-
-      - name: Build landing image
-        run: docker build -f apps/landing/Dockerfile -t landing .
+      - name: Build ${{ matrix.service }} image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          push: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          tags: |
+            ghcr.io/${{ github.repository }}/${{ matrix.service }}:${{ github.sha }}
+            ghcr.io/${{ github.repository }}/${{ matrix.service }}:latest
+          build-args: |
+            GIT_COMMIT=${{ github.sha }}
+            GA_MEASUREMENT_ID=${{ vars.GA_MEASUREMENT_ID }}
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
 
   deploy:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'

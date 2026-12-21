@@ -26,7 +26,7 @@ DEPLOY_SCRIPT = SCRIPT_DIR / 'deploy.py'
 LOG_FILE = SCRIPT_DIR / 'deploy.log'
 PORT = 9877
 MAX_DEPLOY_CYCLES = 5
-DEPLOY_TIMEOUT = 8 * 3600  # seconds; must exceed deploy.py's worst case (per-service build timeouts x retries)
+DEPLOY_TIMEOUT = 2 * 3600  # seconds; must exceed deploy.py's worst case (per-service pull timeouts x retries)
 RESPONSE_TIMEOUT = 60  # max seconds before responding to HTTP request
 
 # --- Logging ---

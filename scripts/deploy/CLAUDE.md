@@ -14,6 +14,7 @@ Two files, split so deploy logic can be updated without restarting the service:
 - **Python stdlib only** — no pip packages, runs on bare system Python 3.13+
 - **No auth needed** — n8n webhook workflow handles authentication upstream
 - **IMAGES list** in `deploy.py` must match the `container_name` values in `docker-compose.yml`
+- **No builds on the Pi** — images come from CI via GHCR (`IMAGE_TAG=<sha>` selects them in `docker-compose.yml`). Every compose service needs a matching entry in the `docker` job matrix in `.github/workflows/ci.yml`, or its pull fails and the deploy stops.
 - **Commit-targeted deploys** — every request must include `?ref=<sha>`. The script deploys exactly that commit (via `git fetch && git reset --hard`), not HEAD. Reset rather than checkout so dirty working-tree edits on the deploy host can neither block a deploy nor silently smuggle themselves into the build.
 
 ## Deploy Ordering

@@ -3,8 +3,8 @@
 
 Usage: python3 deploy.py <commit-sha>
 
-Checks out the given commit, builds each service's image one at a time,
-then restarts the containers, but only if the commit is newer than what is currently deployed.  Invoked by
+Checks out the given commit, pulls each service's CI-built image for it
+one at a time, then restarts the containers, but only if the commit is newer than what is currently deployed.  Invoked by
 listener.py as a subprocess — updates to this file take effect on the
 next deploy without restarting the listener service.
 
@@ -32,11 +32,12 @@ IMAGES = [
     'interference',
     'games-landing',
 ]
-# Images are built one service at a time: building all of them in parallel on
-# the Pi has blown past any sane timeout and once hard-hung the machine.
-# A cold build of one service has taken ~13 minutes, so each gets 30.
-BUILD_TIMEOUT = 1800  # seconds, per service build attempt
-BUILD_ATTEMPTS = 2  # retry once: base-image pulls from Docker Hub flake (TLS timeouts)
+# Images are built in CI (.github/workflows/ci.yml) and pushed to GHCR tagged
+# with the commit SHA; the Pi only pulls them. Building on the Pi took ~30 min
+# and wore on its SD card. Pulls go one service at a time to keep I/O gentle.
+IMAGE_REPO = 'ghcr.io/jearmoo/games-and-vibes'
+PULL_TIMEOUT = 600  # seconds, per service pull attempt
+PULL_ATTEMPTS = 2  # retry once: registry pulls occasionally flake (TLS timeouts)
 UP_TIMEOUT = 600  # seconds, for `docker compose up -d` once images are built
 
 # --- Logging (shared log file with listener) ---
@@ -156,24 +157,26 @@ def deploy(target_sha: str) -> int:
         log_and_print(f'git reset --hard failed (exit {result.returncode})')
         return result.returncode
 
-    env = {**os.environ, 'GIT_COMMIT': target_sha}
-    code = build_services(env)
+    # IMAGE_TAG selects the CI-built image for this commit in docker-compose.yml
+    env = {**os.environ, 'GIT_COMMIT': target_sha, 'IMAGE_TAG': target_sha}
+    code = pull_services(env)
     if code != 0:
         return code
 
-    # Old containers keep serving until every image is built; only now swap.
+    # Old containers keep serving until every image is pulled; only now swap.
     log_and_print('Starting containers...')
     result = run_cmd(['docker', 'compose', 'up', '-d', '--no-build'], env=env, timeout=UP_TIMEOUT)
     if result.returncode != 0:
         log_and_print(f'docker compose up failed (exit {result.returncode})')
         return result.returncode
 
+    remove_old_images(target_sha)
     log_and_print('Deploy complete.')
     return 0
 
 
-def build_services(env: dict[str, str]) -> int:
-    """Build every compose service's image, one service at a time."""
+def pull_services(env: dict[str, str]) -> int:
+    """Pull every compose service's image for this commit, one at a time."""
     result = run_cmd(['docker', 'compose', 'config', '--services'], env=env)
     if result.returncode != 0:
         log_and_print(f'docker compose config failed (exit {result.returncode})')
@@ -181,18 +184,35 @@ def build_services(env: dict[str, str]) -> int:
     services = result.stdout.split()
 
     for service in services:
-        for attempt in range(1, BUILD_ATTEMPTS + 1):
-            log_and_print(f'Building {service} (attempt {attempt}/{BUILD_ATTEMPTS})...')
+        for attempt in range(1, PULL_ATTEMPTS + 1):
+            log_and_print(f'Pulling {service} (attempt {attempt}/{PULL_ATTEMPTS})...')
             started = time.monotonic()
-            result = run_cmd(['docker', 'compose', 'build', service], env=env, timeout=BUILD_TIMEOUT)
+            result = run_cmd(['docker', 'compose', 'pull', '--quiet', service], env=env, timeout=PULL_TIMEOUT)
             elapsed = time.monotonic() - started
             if result.returncode == 0:
-                log_and_print(f'Built {service} in {elapsed:.0f}s')
+                log_and_print(f'Pulled {service} in {elapsed:.0f}s')
                 break
-            log_and_print(f'Build of {service} failed (exit {result.returncode}) after {elapsed:.0f}s')
+            log_and_print(f'Pull of {service} failed (exit {result.returncode}) after {elapsed:.0f}s')
         else:
             return result.returncode
     return 0
+
+
+def remove_old_images(target_sha: str) -> None:
+    """Untag previous commits' images so they don't pile up on disk.
+
+    Failures are logged and ignored: a leftover image is harmless.
+    """
+    result = run_cmd([
+        'docker', 'images', '--format', '{{.Repository}}:{{.Tag}}',
+        '--filter', f'reference={IMAGE_REPO}/*',
+    ])
+    if result.returncode != 0:
+        return
+    old = [ref for ref in result.stdout.split() if not ref.endswith(f':{target_sha}')]
+    if old:
+        log_and_print(f'Removing {len(old)} old image tag(s)...')
+        run_cmd(['docker', 'rmi', *old])
 
 
 if __name__ == '__main__':
