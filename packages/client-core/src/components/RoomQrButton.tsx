@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import QRCode from 'react-qr-code';
+import { roomUrl } from '../basePath.js';
 
 export interface RoomQrButtonProps {
   roomCode: string | null | undefined;
@@ -21,7 +22,7 @@ export default function RoomQrButton({
   const joinUrl = useMemo(() => {
     if (shareUrl) return shareUrl;
     if (!roomCode || typeof window === 'undefined') return '';
-    return `${window.location.origin}/${roomCode}`;
+    return roomUrl(roomCode);
   }, [roomCode, shareUrl]);
 
   const normalizedRoomCode = roomCode?.trim().toUpperCase() ?? '';

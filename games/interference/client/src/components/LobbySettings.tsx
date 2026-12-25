@@ -46,10 +46,13 @@ export default function LobbySettings({
   settings,
   categories,
   editable,
+  midGame = false,
 }: {
   settings: InterferenceSettings;
   categories: WordCategory[];
   editable: boolean;
+  /** Mode and team count are fixed once a game starts. */
+  midGame?: boolean;
 }) {
   const update = useGameStore((s) => s.updateSettings);
   // Every seated player, online or not: the server deals saboteurs from all of them (saboteursFor in shared).
@@ -78,24 +81,30 @@ export default function LobbySettings({
           <button
             key={option.value}
             type="button"
-            disabled={!editable}
+            disabled={!editable || midGame}
             aria-pressed={settings.mode === option.value}
             onClick={() => update({ mode: option.value })}
             className={`flex-1 min-h-11 py-2 rounded-lg text-sm font-display tracking-wider border transition-all ${
               settings.mode === option.value ? CHIP_ACTIVE : CHIP_IDLE
-            } ${editable ? 'hover:text-white' : 'cursor-default'}`}
+            } ${editable && !midGame ? 'hover:text-white' : 'cursor-default'} ${
+              midGame && settings.mode !== option.value ? 'opacity-40' : ''
+            }`}
           >
             {option.label}
           </button>
         ))}
       </div>
-      <div className="text-gray-400 text-xs -mt-2">{MODE_DESCRIPTIONS[settings.mode]}</div>
+      <div className="text-gray-400 text-xs -mt-2">
+        {midGame
+          ? `${teams ? 'Mode and number of teams are' : 'Mode is'} fixed until the game ends. Timers change the next time they start${solo ? ', saboteurs' : ''} and words next round.`
+          : MODE_DESCRIPTIONS[settings.mode]}
+      </div>
 
       <div className="grid grid-cols-2 gap-3 text-sm">
         {teams && (
           <SettingSelect
             label="Teams"
-            editable={editable}
+            editable={editable && !midGame}
             value={settings.teamCount}
             options={rangeOptions(SETTINGS_BOUNDS.teamCount)}
             onChange={(teamCount) => update({ teamCount })}

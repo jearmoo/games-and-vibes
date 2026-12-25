@@ -23,7 +23,7 @@ const MODE_RULES: Record<InterferenceMode, ReactNode> = {
       <li>Everyone is on one side. Every clue giver must write a clue.</li>
       <li>
         Before the guesser sees anything, the clue givers review the clues together. Tap any clue to cancel or restore
-        it, for other near matches like the same root, then lock them in.
+        it, for other near matches like the same root, then vote to lock them in.
       </li>
       <li>Each correct guess adds a point to the shared score, and the final score earns the group a rating.</li>
     </ul>
@@ -36,8 +36,8 @@ const MODE_RULES: Record<InterferenceMode, ReactNode> = {
         teammate's clue, both cancel. It can also be a decoy that points the guesser the wrong way.
       </li>
       <li>
-        In review, only the guesser's teammates can cancel or restore clues, and they lock them in, so opponents cannot
-        rush them. The host can also lock in, and if nobody from that team is still connected, anyone can.
+        In review, only the guesser's teammates can cancel or restore clues, and they vote to lock them in, so opponents
+        cannot rush them. If nobody from that team is still connected, the other clue givers vote.
       </li>
       <li>
         <span className={PLUS}>+1</span> to the guessing team for a correct guess.{' '}
@@ -51,8 +51,8 @@ const MODE_RULES: Record<InterferenceMode, ReactNode> = {
       <p className="text-gray-300 mb-1.5">
         Every player for themselves, and everyone guesses the same number of times. The clue givers review the clues
         together as in Together mode, and every manual cancel or restore shows who made it. A few clue givers are secret
-        saboteurs each round. Everyone knows how many, nobody knows who until the reveal. Press and hold the role bar to
-        check yours, and keep it to yourself.
+        saboteurs each round. Everyone knows how many, nobody knows who until the reveal. Press and hold the card to see
+        the word and your role: green for honest, red for saboteur.
       </p>
       <ul className="space-y-1 text-gray-300 list-disc pl-5">
         <li>

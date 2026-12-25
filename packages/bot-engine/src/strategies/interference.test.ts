@@ -101,6 +101,7 @@ function view(overrides: Partial<InterferenceGameView>): InterferenceGameView {
     clueCount: 0,
     canToggle: false,
     canLockIn: false,
+    stepVote: null,
     canGuess: false,
     canRegrade: false,
     result: null,
@@ -398,6 +399,8 @@ describe('interference strategy: cluing', () => {
   });
 });
 
+const OPEN_VOTE = { votes: 0, needed: 2, canVote: true, voted: false };
+
 describe('interference strategy: review', () => {
   const players = [player({ id: 'h' }), player({ id: 'a' }), player({ id: 'b' }), player({ id: 'g' })];
   const clues = [
@@ -411,11 +414,12 @@ describe('interference strategy: review', () => {
       clueCount: 2,
       canToggle: true,
       canLockIn: true,
+      stepVote: OPEN_VOTE,
       participants: [participant({ playerId: 'a' }), participant({ playerId: 'b' })],
       ...overrides,
     });
 
-  it('the first eligible bot offers a prompt lock in when no human is eligible, and nobody toggles', () => {
+  it('every eligible bot votes to lock in promptly when no human is eligible, and nobody toggles', () => {
     const { seat, decide } = harness();
     const state = seat({ me: A, room: room({ players }), game: review() });
     seat({ me: B, room: room({ players }), game: review() });
@@ -426,12 +430,14 @@ describe('interference strategy: review', () => {
           key: 'lock:1:1',
           delayMs: undefined,
           revalidate: true,
-          label: 'lock in round 1',
+          label: 'vote to lock in round 1',
         },
       ]);
     }
     const second = seat({ me: B, room: room({ players }), game: review() });
-    expect(decide({ me: B, state: second, rng: fixedRng(true) })).toEqual([]);
+    expect(decide({ me: B, state: second, rng: fixedRng(true) })).toHaveLength(1);
+    const voted = review({ stepVote: { ...OPEN_VOTE, votes: 1, voted: true } });
+    expect(decide({ me: B, state: seat({ me: B, room: room({ players }), game: voted }) })).toEqual([]);
     const opponent = seat({ me: B, room: room({ players }), game: review({ canLockIn: false }) });
     expect(decide({ me: B, state: opponent, rng: fixedRng(true) })).toEqual([]);
   });
@@ -458,7 +464,7 @@ describe('interference strategy: review', () => {
         key: 'lock:1:1',
         delayMs: 20_000,
         revalidate: true,
-        label: 'lock in round 1 (or lock in yourself in the browser)',
+        label: 'vote to lock in round 1 (or vote yourself in the browser)',
       },
     ]);
   });
@@ -483,7 +489,7 @@ describe('interference strategy: review', () => {
         key: 'lock:1:1',
         delayMs: 20_000,
         revalidate: true,
-        label: 'lock in round 1',
+        label: 'vote to lock in round 1',
       },
     ]);
   });
@@ -505,7 +511,7 @@ describe('interference strategy: review', () => {
         key: 'lock:1:1',
         delayMs: undefined,
         revalidate: true,
-        label: 'lock in round 1',
+        label: 'vote to lock in round 1',
       },
     ]);
   });
@@ -582,9 +588,9 @@ describe('interference strategy: guessing', () => {
 
 describe('interference strategy: round result and game over', () => {
   const players = [player({ id: 'h' }), player({ id: 'a' }), player({ id: 'b' })];
-  const result = view({ phase: InterferencePhase.ROUND_RESULT, roundNumber: 2 });
+  const result = view({ phase: InterferencePhase.ROUND_RESULT, roundNumber: 2, stepVote: OPEN_VOTE });
 
-  it('with no human connected, the first bot advances right away', () => {
+  it('with no human connected, every bot votes right away', () => {
     const { seat, decide } = harness();
     const dto = room({ players: players.slice(1) });
     seat({ me: B, room: dto, game: result });
@@ -595,13 +601,13 @@ describe('interference strategy: round result and game over', () => {
         delayMs: undefined,
         minDelayMs: RESULT_HOLD_MS + 250,
         revalidate: true,
-        label: 'next round',
+        label: 'vote for next round',
       },
     ]);
-    expect(decide({ me: B, state: seat({ me: B, room: dto, game: result }) })).toEqual([]);
+    expect(decide({ me: B, state: seat({ me: B, room: dto, game: result }) })).toHaveLength(1);
   });
 
-  it('with a human connected, the first bot advances after the result delay', () => {
+  it('with a human connected, a bot votes after the result delay, or promptly once someone has voted', () => {
     const { seat, decide } = harness({ resultDelayMs: 12_000 });
     const dto = room({ players, hostId: 'h' });
     const state = seat({ me: A, room: dto, game: result });
@@ -613,9 +619,14 @@ describe('interference strategy: round result and game over', () => {
         delayMs: 12_000,
         minDelayMs: RESULT_HOLD_MS + 250,
         revalidate: true,
-        label: 'next round (or press next yourself in the browser)',
+        label: 'vote for next round (or vote yourself in the browser)',
       },
     ]);
+    const started = { ...result, stepVote: { ...OPEN_VOTE, votes: 1 } };
+    expect(decide({ me: A, state: seat({ me: A, room: dto, game: started }), mode: 'fill' })[0]).toMatchObject({
+      key: 'next-along:1:2',
+      delayMs: undefined,
+    });
   });
 
   it('GAME_OVER: bots join a team when the host switches to TEAMS for a rematch', () => {
@@ -787,7 +798,7 @@ describe('interference strategy: host handback', () => {
   it('runs alongside the phase action and gets a fresh key each time host comes back', () => {
     const { strategy, seat, decide } = harness();
     seat({ me: B, room: room({ players, hostId: 'a' }) });
-    const result = view({ phase: InterferencePhase.ROUND_RESULT, roundNumber: 2 });
+    const result = view({ phase: InterferencePhase.ROUND_RESULT, roundNumber: 2, stepVote: OPEN_VOTE });
     const state = seat({ me: A, room: room({ players, hostId: 'a' }), game: result });
     expect(decide({ me: A, state, mode: 'fill' }).map((a) => a.event)).toEqual([
       InterferenceEvent.HostTransfer,

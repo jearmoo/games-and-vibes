@@ -1,8 +1,8 @@
 import { useCallback, useState } from 'react';
 import { motion } from 'motion/react';
-import { ConfirmModal, fadeInMotion } from '@games/client-core';
+import { ConfirmModal, RoomQrButton, fadeInMotion, roomUrl } from '@games/client-core';
 import { InterferenceMode } from '@games/interference-shared';
-import { useGameStore, useIsHost, useMyPlayer } from '../store';
+import { useGameStore, useIsHost, useMyPlayer, useRoom } from '../store';
 import { startBlockers } from '../start-rules';
 import LobbySettings from './LobbySettings';
 import TeamPicker from './TeamPicker';
@@ -12,7 +12,7 @@ import PlayerRoster from './PlayerRoster';
 const COPIED_NOTICE_MS = 2000;
 
 export default function LobbyScreen() {
-  const room = useGameStore((s) => s.room)!;
+  const room = useRoom();
   const roomCode = useGameStore((s) => s.roomCode);
   const { startGame, leaveRoom } = useGameStore.getState();
   const host = useIsHost();
@@ -26,7 +26,7 @@ export default function LobbyScreen() {
   const blockers = startBlockers(room);
   const canStart = blockers.length === 0;
 
-  const shareUrl = roomCode ? `${window.location.origin}/${roomCode}` : '';
+  const shareUrl = roomCode ? roomUrl(roomCode) : '';
   const handleCopy = useCallback(() => {
     if (!shareUrl) return;
     navigator.clipboard?.writeText(shareUrl).then(() => {
@@ -50,8 +50,13 @@ export default function LobbyScreen() {
             >
               {roomCode}
             </button>
-            <div className="text-amber-400/80 text-xs mt-1 h-4">
-              {copied ? 'Link copied!' : 'Tap code to copy link'}
+            <div className="flex items-center gap-3 text-amber-400/80 text-xs mt-1">
+              <span>{copied ? 'Link copied!' : 'Tap to copy link'}</span>
+              <RoomQrButton
+                roomCode={roomCode}
+                shareUrl={shareUrl}
+                className="py-1 underline underline-offset-2 whitespace-nowrap hover:text-amber-300 transition-colors"
+              />
             </div>
           </div>
           <div className="flex items-center gap-2">

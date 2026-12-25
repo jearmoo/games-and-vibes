@@ -235,7 +235,7 @@ function readyToStart({ room, swarmSize }: { room: InterferenceRoomDTO; swarmSiz
   );
 }
 
-/** Participants the server lets lock in: anyone outside TEAMS, the guesser's team in TEAMS unless none is connected. */
+/** Participants whose vote counts for lock in: anyone outside TEAMS, the guesser's team in TEAMS unless none is connected. */
 export function lockInEligible(view: InterferenceGameView): ParticipantStatus[] {
   const connected = view.participants.filter((p) => p.connected);
   if (view.mode !== InterferenceMode.TEAMS) return connected;
@@ -332,27 +332,20 @@ function decideCluing({ view, me, rng, state }: DecideContext & { view: Interfer
 }
 
 /**
- * Bots never toggle. The first eligible bot locks in, promptly when no connected human is in the round, else only
- * after reviewDelayMs, so a human opponent who can toggle but not lock in still gets to use the toggles. One locker
- * keeps step mode to a single held lock in.
+ * Bots never toggle. Every eligible bot votes to lock in: promptly when no connected human is in the round or once
+ * anyone has voted, else after reviewDelayMs, so a human gets to use the toggles first.
  */
-function decideReview({
-  view,
-  me,
-  options,
-  botIds,
-  state,
-}: DecideContext & { view: InterferenceGameView }): BotAction[] {
+function decideReview({ view, options, botIds, state }: DecideContext & { view: InterferenceGameView }): BotAction[] {
   if (!view.canLockIn) return [];
-  const eligible = lockInEligible(view);
-  if (eligible.find((p) => botIds.has(p.playerId))?.playerId !== me.playerId) return [];
-  const humanCanLock = eligible.some((p) => !botIds.has(p.playerId));
+  if (view.stepVote!.voted) return [];
+  const voting = view.stepVote!.votes > 0;
+  const humanCanLock = lockInEligible(view).some((p) => !botIds.has(p.playerId));
   // Clue givers toggle in REVIEW (TOGETHER and SOLO: all of them; TEAMS: the guessing team). Waiting for any connected human
   // participant covers both.
   const humanCanToggle = view.participants.some((p) => p.connected && !botIds.has(p.playerId));
-  const delayMs = humanCanToggle ? options.reviewDelayMs : undefined;
-  const label = `lock in round ${view.roundNumber}${humanCanLock ? ' (or lock in yourself in the browser)' : ''}`;
-  const key = roundKey({ action: 'lock', state, view });
+  const delayMs = humanCanToggle && !voting ? options.reviewDelayMs : undefined;
+  const label = `vote to lock in round ${view.roundNumber}${humanCanLock ? ' (or vote yourself in the browser)' : ''}`;
+  const key = roundKey({ action: voting ? 'lock-along' : 'lock', state, view });
   return [{ event: InterferenceEvent.ReviewLock, key, delayMs, revalidate: true, label }];
 }
 
@@ -371,24 +364,24 @@ function decideGuessing({ view, state }: DecideContext & { view: InterferenceGam
 const RESULT_HOLD_SLACK_MS = 250;
 
 /**
- * The first connected bot advances, promptly when no human is connected, else after resultDelayMs. Never before the
- * result hold ends: the server ignores an earlier Next.
+ * Every bot votes to move on: promptly when no human is connected or once anyone has voted, else after resultDelayMs.
+ * Never before the result hold ends: the server ignores an earlier vote.
  */
 function decideRoundResult({
   view,
   room,
-  me,
   options,
   botIds,
   state,
 }: DecideContext & { view: InterferenceGameView }): BotAction[] {
   const connected = room.players.filter((p) => p.connected);
-  const advancer = connected.find((p) => botIds.has(p.id));
-  if (advancer?.id !== me.playerId) return [];
+  const vote = view.stepVote!;
+  if (!vote.canVote || vote.voted) return [];
+  const voting = vote.votes > 0;
   const humanPresent = connected.some((p) => !botIds.has(p.id));
-  const delayMs = humanPresent ? options.resultDelayMs : undefined;
-  const label = `next round${humanPresent ? ' (or press next yourself in the browser)' : ''}`;
-  const key = roundKey({ action: 'next', state, view });
+  const delayMs = humanPresent && !voting ? options.resultDelayMs : undefined;
+  const label = `vote for next round${humanPresent ? ' (or vote yourself in the browser)' : ''}`;
+  const key = roundKey({ action: voting ? 'next-along' : 'next', state, view });
   const minDelayMs = RESULT_HOLD_MS + RESULT_HOLD_SLACK_MS;
   return [{ event: InterferenceEvent.RoundNext, key, delayMs, minDelayMs, revalidate: true, label }];
 }

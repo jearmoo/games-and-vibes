@@ -1,24 +1,20 @@
 import { useState } from 'react';
 import { motion } from 'motion/react';
 import { fadeInMotion } from '@games/client-core';
-import { InterferenceMode, InterferenceRole } from '@games/interference-shared';
+import { InterferenceRole } from '@games/interference-shared';
 import type { InterferenceGameView } from '@games/interference-shared';
 import { useGameStore } from '../store';
 import RoundBanner from './RoundBanner';
 import SpectatorWaiting from './SpectatorWaiting';
 import ClueList from './ClueList';
-import RoleReveal from './RoleReveal';
+import SecretCard from './SecretCard';
 
 export default function GuessingScreen({ game }: { game: InterferenceGameView }) {
   if (game.myRole === InterferenceRole.GUESSER) return <GuesserView game={game} />;
   if (game.myRole === InterferenceRole.SPECTATOR) return <SpectatorWaiting game={game} />;
   return (
     <motion.div {...fadeInMotion} className="pinned-screen h-full flex flex-col p-4 gap-3 max-w-xl mx-auto w-full">
-      <RoundBanner game={game} title="Guess in progress">
-        <div className="text-gray-500 text-xs mt-1">
-          Word: <span className="text-white font-semibold">{game.secretWord}</span>
-        </div>
-      </RoundBanner>
+      <RoundBanner game={game} title="Guess in progress" />
       <div className="text-gray-400 text-xs text-center">
         Stay quiet. {game.guesserName} sees only the clues that were not cancelled.
       </div>
@@ -29,7 +25,7 @@ export default function GuessingScreen({ game }: { game: InterferenceGameView })
           <ClueList clues={game.clues!} />
         )}
       </div>
-      {game.mode === InterferenceMode.SOLO && <RoleReveal game={game} compact />}
+      <SecretCard game={game} compact />
       <div className="text-center text-gray-600 text-xs tracking-wider py-3 animate-pulse-slow">
         Waiting for {game.guesserName}...
       </div>

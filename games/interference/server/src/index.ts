@@ -1,8 +1,7 @@
-import { createGameServer, RoomManager, MetricsCollector, JsonFileStore, logger } from '@games/server-core';
-import { InterferenceEvent, GAME_DISPLAY_NAME } from '@games/interference-shared';
+import { createGameServer, RoomManager, MetricsCollector, JsonFileStore } from '@games/server-core';
+import { GAME_DISPLAY_NAME } from '@games/interference-shared';
 import { InterferenceRoom } from './InterferenceRoom.js';
-import { attachRoom, broadcastState } from './broadcastState.js';
-import { registerGameHandlers } from './handlers/gameHandlers.js';
+import { INTERFERENCE_CALLBACKS, restoreRoom } from './gameCallbacks.js';
 
 const ROOMS_PATH = process.env.ROOMS_PATH || '/data/rooms.json';
 const METRICS_PATH = process.env.METRICS_PATH || '/data/metrics.json';
@@ -24,34 +23,7 @@ createGameServer<InterferenceRoom>({
   rooms,
   metrics,
 
-  registerGameHandlers,
+  ...INTERFERENCE_CALLBACKS,
 
-  lobbyCallbacks: {
-    buildGameState: (room, playerId) => room.getViewFor({ playerId }),
-    onPlayerReconnect: (room, _playerId, io) => {
-      room.handlePlayerReconnected();
-      broadcastState({ room, io });
-    },
-    onMidGameJoin: (room, playerId, io) => {
-      if (room.handleMidGameJoin({ playerId })) {
-        io.to(room.code).emit(InterferenceEvent.TeamUpdated, { players: room.playerDTOs() });
-      }
-      logger.info('game', 'Mid-game player joined, plays from next round', {
-        room: room.code,
-        player: room.getPlayer(playerId)?.name,
-      });
-    },
-  },
-
-  connectionCallbacks: {
-    onPlayerDisconnect: (room, _playerId, io) => {
-      room.reconcile();
-      broadcastState({ room, io });
-    },
-  },
-
-  onRoomRestored: (room, io) => {
-    attachRoom({ room, io });
-    room.restoreTimer();
-  },
+  onRoomRestored: (room, io) => restoreRoom({ room, io }),
 });

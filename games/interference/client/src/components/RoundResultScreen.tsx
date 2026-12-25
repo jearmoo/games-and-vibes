@@ -5,10 +5,11 @@ import { RESULT_HOLD_MS } from '@games/interference-shared';
 import type { InterferenceGameView } from '@games/interference-shared';
 import { useGameStore } from '../store';
 import RoundSummary from './RoundSummary';
+import StepVoteButton from './StepVoteButton';
 
 const RESULT_HOLD_SECONDS = RESULT_HOLD_MS / 1000;
 
-/** Next unlocks RESULT_HOLD_MS after the result appears, so everyone sees the reveal. The server ignores an earlier tap too. */
+/** Half of the players moves on. Voting unlocks RESULT_HOLD_MS after the result appears, so everyone sees the reveal. The server ignores an earlier tap too. */
 export default function RoundResultScreen({ game }: { game: InterferenceGameView }) {
   const nextRound = useGameStore((s) => s.nextRound);
   const [secondsLeft, setSecondsLeft] = useState(RESULT_HOLD_SECONDS);
@@ -27,13 +28,12 @@ export default function RoundResultScreen({ game }: { game: InterferenceGameView
       <div className="pinned-list flex-1 min-h-0 overflow-auto">
         <RoundSummary game={game} result={game.result!} />
       </div>
-      <button
-        onClick={nextRound}
+      <StepVoteButton
+        vote={game.stepVote!}
+        label={waiting ? `${label} in ${secondsLeft}` : label}
         disabled={waiting}
-        className="btn-primary w-full py-4 rounded-2xl text-white font-display text-lg tracking-wider disabled:opacity-40 disabled:shadow-none transition-all active:scale-[0.97] tabular-nums"
-      >
-        {waiting ? `${label} in ${secondsLeft}` : label}
-      </button>
+        onVote={nextRound}
+      />
     </motion.div>
   );
 }

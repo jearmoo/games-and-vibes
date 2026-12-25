@@ -31,6 +31,8 @@ import {
   type ParticipantStatus,
   type PlayerScore,
   type SettingsUpdatePayload,
+  stepVotesNeeded,
+  type StepVote,
 } from '@games/interference-shared';
 import { ALL_CATEGORY_IDS, WORD_CATEGORIES, pickWord } from './words/wordBank.js';
 
@@ -75,16 +77,20 @@ export interface InterferenceGameState {
   timerEnd: number | null;
   timerSeconds: number | null;
   /**
-   * Guesser rotation. One queue per team (TOGETHER uses queue 0), ordered by who guesses next. The picked guesser moves
+   * Guesser rotation. One queue per team (TOGETHER uses queue 0), shuffled at game start. The picked guesser moves
    * to the back; joiners are appended; removed players drop out; a disconnected player is skipped but keeps their spot.
    */
   guesserQueues: string[][];
+  /** TEAMS: team indices in the order they take turns guessing, shuffled at game start. Empty in other modes. */
+  teamOrder: number[];
   /** Epoch ms when the disconnect grace ends (see DISCONNECT_GRACE_MS). null = no grace running. */
   graceEnd: number | null;
   /** Epoch ms when ROUND_RESULT began. Next round is held until RESULT_HOLD_MS after it. */
   resultAt: number | null;
   /** Player id of whoever last changed the verdict at ROUND_RESULT. null when unchanged. Reset each round. */
   regradedBy: string | null;
+  /** Player ids who voted to end REVIEW or ROUND_RESULT. Emptied when either begins. */
+  stepVotes: string[];
   /** SOLO: saboteurs this round. Server only: never copied into another player's view before ROUND_RESULT. */
   saboteurIds: string[];
   /** SOLO: saboteurs dealt this round (kept so a leaving saboteur does not change the shown count). */
@@ -95,15 +101,24 @@ export interface InterferenceGameState {
   playerDeltas: Record<string, number>;
   /** SOLO: guessing turns taken by player id (a turn counts when the player is picked). */
   guessTurns: Record<string, number>;
-  /** SOLO: copied from settings at start. */
+  /** SOLO: copied from settings at start, and again when the host changes it mid game. */
   turnsPerPlayer: number;
 }
 
 /** Defaults for fields added after games were first persisted, so an older saved game restores. */
 const LATER_GAME_FIELDS: Pick<
   InterferenceGameState,
-  'saboteurIds' | 'saboteurCount' | 'playerScores' | 'playerDeltas' | 'guessTurns' | 'turnsPerPlayer'
+  | 'teamOrder'
+  | 'stepVotes'
+  | 'saboteurIds'
+  | 'saboteurCount'
+  | 'playerScores'
+  | 'playerDeltas'
+  | 'guessTurns'
+  | 'turnsPerPlayer'
 > = {
+  teamOrder: [],
+  stepVotes: [],
   saboteurIds: [],
   saboteurCount: 0,
   playerScores: {},
@@ -314,13 +329,17 @@ export class InterferenceRoom extends BaseRoom<InterferencePlayer> {
     return true;
   }
 
-  /** Applies valid fields, ignores the rest. Returns whether team assignments changed (teamCount lowered). */
+  /**
+   * Applies valid fields, ignores the rest. Returns whether team assignments changed (teamCount lowered).
+   * During a game mode and teamCount are ignored, since scores and turn order depend on them. Length changes at once.
+   * Everything else is read when it is next needed: timers when they next start, words and saboteurs next round.
+   */
   updateSettings(payload: SettingsUpdatePayload): { applied: boolean; teamsChanged: boolean } {
-    if (!this.canEditLobby()) return { applied: false, teamsChanged: false };
+    const midGame = this.isGameActive();
     const s = this.settings;
-    if (payload.mode && Object.values(InterferenceMode).includes(payload.mode)) s.mode = payload.mode;
+    if (!midGame && payload.mode && Object.values(InterferenceMode).includes(payload.mode)) s.mode = payload.mode;
     const teamCount = clampInt({ value: payload.teamCount, bounds: SETTINGS_BOUNDS.teamCount });
-    if (payload.teamCount !== undefined && teamCount !== null) s.teamCount = teamCount;
+    if (!midGame && payload.teamCount !== undefined && teamCount !== null) s.teamCount = teamCount;
     const rounds = clampInt({ value: payload.rounds, bounds: SETTINGS_BOUNDS.rounds });
     if (payload.rounds !== undefined && rounds !== null) s.rounds = rounds;
     const turns = clampInt({ value: payload.turnsPerTeam, bounds: SETTINGS_BOUNDS.turnsPerTeam });
@@ -339,6 +358,7 @@ export class InterferenceRoom extends BaseRoom<InterferencePlayer> {
       const known = ALL_CATEGORY_IDS.filter((id) => payload.categories!.includes(id));
       if (known.length > 0) s.categories = known;
     }
+    if (midGame) this.applyLengthToGame();
 
     let teamsChanged = false;
     for (const p of this.players.values()) {
@@ -349,6 +369,26 @@ export class InterferenceRoom extends BaseRoom<InterferencePlayer> {
     }
     this.touch();
     return { applied: true, teamsChanged };
+  }
+
+  /**
+   * Fits the running game to the length settings. The settings are raised to what has already been played (or begun),
+   * so shortening ends the game as soon as every team or player has had the same number of turns.
+   */
+  private applyLengthToGame(): void {
+    const game = this.game!;
+    const s = this.settings;
+    if (game.mode === InterferenceMode.SOLO) {
+      s.turnsPerPlayer = Math.max(s.turnsPerPlayer, ...this.getActivePlayers().map((p) => game.guessTurns[p.id] ?? 0));
+      game.turnsPerPlayer = s.turnsPerPlayer;
+      game.totalRounds = this.soloTotalRounds(game);
+    } else if (game.mode === InterferenceMode.TEAMS) {
+      s.turnsPerTeam = Math.max(s.turnsPerTeam, Math.floor(game.roundIndex / game.teamCount) + 1);
+      game.totalRounds = game.teamCount * s.turnsPerTeam;
+    } else {
+      s.rounds = Math.max(s.rounds, game.roundIndex + 1);
+      game.totalRounds = s.rounds;
+    }
   }
 
   /** Returns an error message, or null when the game can start. */
@@ -390,6 +430,7 @@ export class InterferenceRoom extends BaseRoom<InterferencePlayer> {
     const active = this.getActivePlayers();
     const solo = mode === InterferenceMode.SOLO;
     const teams = mode === InterferenceMode.TEAMS;
+    const guessOrder = shuffled(active.map((p) => p.id));
     const scoreSlots = teams ? teamCount : solo ? 0 : 1;
     this.game = {
       mode,
@@ -409,10 +450,13 @@ export class InterferenceRoom extends BaseRoom<InterferencePlayer> {
       scoreDeltas: new Array(scoreSlots).fill(0),
       timerEnd: null,
       timerSeconds: null,
-      guesserQueues: [],
+      // Every queue starts with everyone: syncGuesserQueues keeps only that team's players in it.
+      guesserQueues: Array.from({ length: teams ? teamCount : 1 }, () => guessOrder),
+      teamOrder: teams ? shuffled(Array.from({ length: teamCount }, (_, team) => team)) : [],
       graceEnd: null,
       resultAt: null,
       regradedBy: null,
+      stepVotes: [],
       saboteurIds: [],
       saboteurCount: 0,
       playerScores: solo ? Object.fromEntries(active.map((p) => [p.id, 0])) : {},
@@ -480,14 +524,15 @@ export class InterferenceRoom extends BaseRoom<InterferencePlayer> {
   }
 
   /**
-   * TEAMS takes team roundIndex modulo teamCount, then that team's queue; other modes use the single queue, and SOLO
+   * TEAMS takes the next team in teamOrder, then that team's queue; other modes use the single queue, and SOLO
    * only considers connected players who still owe a guessing turn (never an offline one, who would only burn the
    * turn on clues nobody reads). The first connected candidate guesses (everyone disconnected outside SOLO: the
    * first one) and moves to the back.
    */
   private pickGuesser(game: InterferenceGameState): InterferencePlayer | null {
     this.syncGuesserQueues(game);
-    const q = game.mode === InterferenceMode.TEAMS ? game.roundIndex % game.teamCount : 0;
+    const turn = game.roundIndex % game.teamCount;
+    const q = game.mode === InterferenceMode.TEAMS ? (game.teamOrder[turn] ?? turn) : 0;
     const queue = game.guesserQueues[q];
     const candidates =
       game.mode === InterferenceMode.SOLO
@@ -651,18 +696,19 @@ export class InterferenceRoom extends BaseRoom<InterferencePlayer> {
     this.startGrace();
   }
 
-  /** REVIEW with no connected participant locks in by itself, after the disconnect grace. */
-  private checkReviewAbandoned({ graceElapsed = false }: { graceElapsed?: boolean } = {}): void {
-    if (this.phase !== InterferencePhase.REVIEW) return;
-    if (this.hasConnectedParticipant()) {
+  /**
+   * Re checks the vote to move on after a disconnect, reconnect or removal, all of which change the votes needed. When that
+   * alone settles it, or leaves nobody to lock in, the phase ends after the disconnect grace, so a dropped connection or
+   * a server restart never rushes the players who are still coming back.
+   */
+  private recheckStepVote({ graceElapsed = false }: { graceElapsed?: boolean } = {}): void {
+    const nobodyToLockIn = this.phase === InterferencePhase.REVIEW && this.stepVoterIds().length === 0;
+    if (!nobodyToLockIn && !this.stepVotePassed()) {
       this.clearGrace();
       return;
     }
-    if (graceElapsed) {
-      this.enterGuessing();
-      return;
-    }
-    this.startGrace();
+    if (graceElapsed) this.passStep();
+    else this.startGrace();
   }
 
   /** The only exit from CLUING, in every mode: identical clues and plurals cancel, then REVIEW. */
@@ -675,15 +721,58 @@ export class InterferenceRoom extends BaseRoom<InterferencePlayer> {
       c.toggledBy = null;
     });
     this.phase = InterferencePhase.REVIEW;
+    game.stepVotes = [];
     this.touch();
-    this.checkReviewAbandoned();
+    this.recheckStepVote();
   }
 
-  private hasConnectedParticipant(): boolean {
-    return this.game!.participantIds.some((id) => {
-      const p = this.players.get(id);
-      return !!p && !p.removed && p.connected;
-    });
+  /**
+   * Who votes to move on. ROUND_RESULT: every connected player. REVIEW: connected clue givers on the guessing side
+   * (TOGETHER and SOLO: all of them), or every connected clue giver when no guesser teammate is connected.
+   */
+  private stepVoterIds(): string[] {
+    const game = this.game;
+    if (!game) return [];
+    const present = this.getActivePlayers()
+      .filter((p) => p.connected)
+      .map((p) => p.id);
+    if (this.phase === InterferencePhase.ROUND_RESULT) return present;
+    if (this.phase !== InterferencePhase.REVIEW) return [];
+    const givers = present.filter((id) => game.participantIds.includes(id));
+    const guessingSide = givers.filter((playerId) => this.isRequired({ playerId }));
+    return guessingSide.length > 0 ? guessingSide : givers;
+  }
+
+  private stepVotePassed(): boolean {
+    const voterIds = this.stepVoterIds();
+    return voterIds.filter((id) => this.game!.stepVotes.includes(id)).length >= stepVotesNeeded(voterIds.length);
+  }
+
+  private stepVoteFor({ playerId }: { playerId: string }): StepVote | null {
+    if (this.phase !== InterferencePhase.REVIEW && this.phase !== InterferencePhase.ROUND_RESULT) return null;
+    const voterIds = this.stepVoterIds();
+    const votes = this.game!.stepVotes;
+    return {
+      votes: voterIds.filter((id) => votes.includes(id)).length,
+      needed: stepVotesNeeded(voterIds.length),
+      canVote: voterIds.includes(playerId),
+      voted: votes.includes(playerId),
+    };
+  }
+
+  /** Casts or takes back a vote, and moves on once half of the voters agree. Returns whether anything changed. */
+  private castStepVote({ playerId, ready }: { playerId: string; ready: boolean }): boolean {
+    const game = this.game!;
+    if (!this.stepVoterIds().includes(playerId) || game.stepVotes.includes(playerId) === ready) return false;
+    game.stepVotes = ready ? [...game.stepVotes, playerId] : game.stepVotes.filter((id) => id !== playerId);
+    this.touch();
+    if (this.stepVotePassed()) this.passStep();
+    return true;
+  }
+
+  private passStep(): void {
+    if (this.phase === InterferencePhase.REVIEW) this.enterGuessing();
+    else this.advancePastResult();
   }
 
   /** REVIEW: clue givers on the guessing team toggle (every clue giver in TOGETHER and SOLO). Opponents only watch. */
@@ -703,25 +792,14 @@ export class InterferenceRoom extends BaseRoom<InterferencePlayer> {
     return true;
   }
 
-  /** REVIEW: the host (any role) or a guessing team clue giver; opponents only when no guessing teammate is connected. */
   canLockIn({ playerId }: { playerId: string }): boolean {
-    const game = this.game;
-    if (!game || this.phase !== InterferencePhase.REVIEW) return false;
-    if (playerId === this.hostId) return true;
-    if (!this.isParticipant({ playerId })) return false;
-    if (game.mode !== InterferenceMode.TEAMS) return true;
-    if (this.players.get(playerId)!.team === game.guesserTeam) return true;
-    const teammateConnected = game.participantIds.some((id) => {
-      const p = this.players.get(id);
-      return !!p && !p.removed && p.connected && p.team === game.guesserTeam;
-    });
-    return !teammateConnected;
+    return this.phase === InterferencePhase.REVIEW && this.stepVoterIds().includes(playerId);
   }
 
-  lockIn({ playerId }: { playerId: string }): boolean {
+  /** REVIEW: votes to lock in the clues. */
+  lockIn({ playerId, ready = true }: { playerId: string; ready?: boolean }): boolean {
     if (!this.canLockIn({ playerId })) return false;
-    this.enterGuessing();
-    return true;
+    return this.castStepVote({ playerId, ready });
   }
 
   private enterGuessing(): void {
@@ -757,6 +835,7 @@ export class InterferenceRoom extends BaseRoom<InterferencePlayer> {
     game.guess = guess;
     game.voidReason = voidReason;
     game.resultAt = Date.now();
+    game.stepVotes = [];
     this.phase = InterferencePhase.ROUND_RESULT;
     this.touch();
   }
@@ -867,16 +946,12 @@ export class InterferenceRoom extends BaseRoom<InterferencePlayer> {
     return game.scores.flatMap((s, i) => (s === top ? [i] : []));
   }
 
-  /**
-   * Moves past ROUND_RESULT. Before RESULT_HOLD_MS has passed the request is ignored (the client keeps Next disabled
-   * until then), so nobody skips the reveal. Returns whether the phase changed.
-   */
-  nextRound(): boolean {
+  /** ROUND_RESULT: votes for the next round, or the final scores. Ignored (not queued) until RESULT_HOLD_MS has passed. */
+  voteNextRound({ playerId, ready = true }: { playerId: string; ready?: boolean }): boolean {
     const game = this.game;
     if (!game || this.phase !== InterferencePhase.ROUND_RESULT) return false;
     if (Date.now() < (game.resultAt ?? 0) + RESULT_HOLD_MS) return false;
-    this.advancePastResult();
-    return true;
+    return this.castStepVote({ playerId, ready });
   }
 
   private advancePastResult(): void {
@@ -894,22 +969,23 @@ export class InterferenceRoom extends BaseRoom<InterferencePlayer> {
   /**
    * Re checks progress after a disconnect, reconnect, or removal. SOLO first recounts the game length, since only
    * connected players' owed turns count. Voids the round at once only if the guesser was removed (a disconnected
-   * guesser stays guesser, and GUESSING waits for them). CLUING and REVIEW advances that hinge on disconnected players
+   * guesser stays guesser, and GUESSING waits for them). Advances of any other phase that hinge on disconnected players
    * start (or cancel) the disconnect grace instead of acting at once. Returns whether the phase changed.
    */
   reconcile(): boolean {
     if (this.game && this.isGameActive() && this.game.mode === InterferenceMode.SOLO) {
       this.game.totalRounds = this.soloTotalRounds(this.game);
     }
-    if (!ROUND_PHASES.includes(this.phase) || !this.game) return false;
     const before = this.phase;
+    if (this.phase === InterferencePhase.ROUND_RESULT) this.recheckStepVote();
+    if (!ROUND_PHASES.includes(this.phase) || !this.game) return this.phase !== before;
     const guesser = this.players.get(this.game.guesserId);
     if (!guesser || guesser.removed) {
       this.finishRound({ outcome: RoundOutcome.VOID, guess: null, voidReason: VoidReason.GUESSER_REMOVED });
       return true;
     }
     if (this.phase === InterferencePhase.CLUING) this.checkCluingComplete();
-    else if (this.phase === InterferencePhase.REVIEW) this.checkReviewAbandoned();
+    else if (this.phase === InterferencePhase.REVIEW) this.recheckStepVote();
     return this.phase !== before;
   }
 
@@ -994,7 +1070,7 @@ export class InterferenceRoom extends BaseRoom<InterferencePlayer> {
       if (this.game) this.game.graceEnd = null;
       const before = this.phase;
       if (this.phase === InterferencePhase.CLUING) this.checkCluingComplete({ graceElapsed: true });
-      else if (this.phase === InterferencePhase.REVIEW) this.checkReviewAbandoned({ graceElapsed: true });
+      else this.recheckStepVote({ graceElapsed: true });
       if (this.phase !== before) this.onStateChanged?.();
     }, delayMs);
   }
@@ -1122,6 +1198,7 @@ export class InterferenceRoom extends BaseRoom<InterferencePlayer> {
       clueCount: game.clues.length,
       canToggle: this.canToggle({ playerId }),
       canLockIn: this.canLockIn({ playerId }),
+      stepVote: this.stepVoteFor({ playerId }),
       canGuess: this.phase === InterferencePhase.GUESSING && isGuesser,
       canRegrade: this.canRegrade({ playerId }),
       result: revealed

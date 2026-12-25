@@ -1,21 +1,33 @@
-import { readFileSync } from 'fs';
-import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
 import type { WordCategory } from '@games/interference-shared';
+import categoryLabels from './index.json' with { type: 'json' };
+import animals from './animals.json' with { type: 'json' };
+import aroundTheHouse from './around-the-house.json' with { type: 'json' };
+import artsAndCulture from './arts-and-culture.json' with { type: 'json' };
+import food from './food.json' with { type: 'json' };
+import nature from './nature.json' with { type: 'json' };
+import objects from './objects.json' with { type: 'json' };
+import peopleAndJobs from './people-and-jobs.json' with { type: 'json' };
+import places from './places.json' with { type: 'json' };
+import scienceAndTech from './science-and-tech.json' with { type: 'json' };
+import sportsAndGames from './sports-and-games.json' with { type: 'json' };
 
-const wordsDir = dirname(fileURLToPath(import.meta.url));
-
-function readJson<T>(filename: string): T {
-  return JSON.parse(readFileSync(join(wordsDir, filename), 'utf-8')) as T;
-}
-
-const CATEGORY_LABELS = readJson<Omit<WordCategory, 'count'>[]>('index.json');
-
+// Imported, not read from disk, so the same code also runs on Cloudflare Workers.
 const WORDS_BY_CATEGORY = new Map<string, string[]>(
-  CATEGORY_LABELS.map((c) => [c.id, readJson<string[]>(`${c.id}.json`)]),
+  Object.entries({
+    animals,
+    food,
+    places,
+    objects,
+    nature,
+    'people-and-jobs': peopleAndJobs,
+    'sports-and-games': sportsAndGames,
+    'science-and-tech': scienceAndTech,
+    'arts-and-culture': artsAndCulture,
+    'around-the-house': aroundTheHouse,
+  }),
 );
 
-export const WORD_CATEGORIES: WordCategory[] = CATEGORY_LABELS.map((c) => ({
+export const WORD_CATEGORIES: WordCategory[] = categoryLabels.map((c) => ({
   ...c,
   count: WORDS_BY_CATEGORY.get(c.id)!.length,
 }));

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   ClueState,
   InterferenceMode,
@@ -59,20 +59,31 @@ function submitAll(room: InterferenceRoom, ids: string[] = nonGuessers(room)): v
 /** Moves past ROUND_RESULT as if the result hold had already run out. */
 function nextRoundNow(room: InterferenceRoom): void {
   if (room.game) room.game.resultAt = Date.now() - RESULT_HOLD_MS;
-  room.nextRound();
+  for (const p of room.getActivePlayers())
+    if (room.voteNextRound({ playerId: p.id }) && room.phase !== InterferencePhase.ROUND_RESULT) return;
+}
+
+/** Every clue giver votes to lock in. */
+function lockAll(room: InterferenceRoom): void {
+  for (const playerId of room.game!.participantIds) room.lockIn({ playerId });
 }
 
 function playRoundToResult(room: InterferenceRoom, { correct }: { correct: boolean }) {
   const guesserId = room.game!.guesserId;
   if (room.phase === InterferencePhase.CLUING) submitAll(room);
   if (room.phase === InterferencePhase.REVIEW) {
-    const locker = nonGuessers(room).find((id) => room.canLockIn({ playerId: id }))!;
-    room.lockIn({ playerId: locker });
+    lockAll(room);
   }
   room.submitGuess({ playerId: guesserId, text: correct ? room.game!.word : 'notthewordx' });
 }
 
+/** shuffled() keeps its input order with this, so p1 (then the rest in join order) guesses first. */
+beforeEach(() => {
+  vi.spyOn(Math, 'random').mockReturnValue(0.999999);
+});
+
 afterEach(() => {
+  vi.restoreAllMocks();
   for (const room of rooms.splice(0)) room.clearTimer();
   vi.useRealTimers();
 });
@@ -192,7 +203,7 @@ describe('TOGETHER mode', () => {
     expect(guesserReview.clues).toBeNull();
     expect(guesserReview.clueCount).toBe(5);
     expect(guesserReview.canToggle).toBe(false);
-    expect(room.lockIn({ playerId: b })).toBe(true);
+    lockAll(room);
     expect(room.phase).toBe(InterferencePhase.GUESSING);
 
     const guessing = room.getViewFor({ playerId: guesserId })!;
@@ -205,17 +216,53 @@ describe('TOGETHER mode', () => {
     expect(room.getViewFor({ playerId: a })!.clues).toHaveLength(5);
   });
 
-  it('a guesser who is not host cannot lock in; the host can, even as guesser', () => {
-    const room = together({ players: 4 });
-    expect(room.game!.guesserId).toBe('p1');
+  it('locks in once half of the connected clue givers vote; the guesser has no vote, even as host', () => {
+    const room = together({ players: 6 });
     submitAll(room);
+    const [a, b, c] = nonGuessers(room);
+    expect(room.game!.guesserId).toBe(room.hostId);
+    expect(room.lockIn({ playerId: room.hostId })).toBe(false);
+    expect(room.lockIn({ playerId: a })).toBe(true);
+    expect(room.lockIn({ playerId: a })).toBe(false);
+    expect(room.lockIn({ playerId: b })).toBe(true);
+    expect(room.lockIn({ playerId: b, ready: false })).toBe(true);
+    expect(room.getViewFor({ playerId: a })!.stepVote).toEqual({ votes: 1, needed: 3, canVote: true, voted: true });
+    expect(room.getViewFor({ playerId: room.hostId })!.stepVote).toMatchObject({ canVote: false, votes: 1 });
+    room.lockIn({ playerId: b });
     expect(room.phase).toBe(InterferencePhase.REVIEW);
-    expect(room.getViewFor({ playerId: 'p1' })!.canLockIn).toBe(true);
-    room.transferHost({ playerId: 'p1', targetId: 'p2' });
-    expect(room.getViewFor({ playerId: 'p1' })!.canLockIn).toBe(false);
-    expect(room.lockIn({ playerId: 'p1' })).toBe(false);
-    room.transferHost({ playerId: 'p2', targetId: 'p1' });
-    expect(room.lockIn({ playerId: 'p1' })).toBe(true);
+    room.lockIn({ playerId: c });
+    expect(room.phase).toBe(InterferencePhase.GUESSING);
+    expect(room.getViewFor({ playerId: a })!.stepVote).toBeNull();
+  });
+
+  it('exactly half is enough', () => {
+    const room = together({ players: 5 });
+    submitAll(room);
+    const [a, b] = nonGuessers(room);
+    room.lockIn({ playerId: a });
+    expect(room.getViewFor({ playerId: a })!.stepVote).toMatchObject({ votes: 1, needed: 2 });
+    room.lockIn({ playerId: b });
+    expect(room.phase).toBe(InterferencePhase.GUESSING);
+  });
+
+  it('a disconnect that settles the vote locks in only after the grace, and a reconnect calls it off', () => {
+    vi.useFakeTimers();
+    const room = together({ players: 6 });
+    submitAll(room);
+    const [a, b, c] = nonGuessers(room);
+    room.lockIn({ playerId: a });
+    room.lockIn({ playerId: b });
+    room.getPlayer(c)!.connected = false;
+    room.reconcile();
+    vi.advanceTimersByTime(DISCONNECT_GRACE_MS - 1);
+    expect(room.phase).toBe(InterferencePhase.REVIEW);
+    room.getPlayer(c)!.connected = true;
+    room.handlePlayerReconnected();
+    vi.advanceTimersByTime(DISCONNECT_GRACE_MS * 2);
+    expect(room.phase).toBe(InterferencePhase.REVIEW);
+    room.getPlayer(c)!.connected = false;
+    room.reconcile();
+    vi.advanceTimersByTime(DISCONNECT_GRACE_MS);
     expect(room.phase).toBe(InterferencePhase.GUESSING);
   });
 
@@ -225,7 +272,7 @@ describe('TOGETHER mode', () => {
     room.submitClue({ playerId: a, text: 'Mango' });
     room.submitClue({ playerId: b, text: 'apple' });
     room.submitClue({ playerId: c, text: 'kiwi' });
-    room.lockIn({ playerId: a });
+    lockAll(room);
     const clues = room.getViewFor({ playerId: room.game!.guesserId })!.clues!;
     expect(clues.map((cl) => cl.text)).toEqual(['apple', 'kiwi', 'Mango']);
     expect(clues[0].authorId).toBe(b);
@@ -235,7 +282,7 @@ describe('TOGETHER mode', () => {
   it('scores a normalized correct guess, a wrong guess, and a timeout', () => {
     const room = together({ settings: { rounds: 3 } });
     submitAll(room);
-    room.lockIn({ playerId: nonGuessers(room)[0] });
+    lockAll(room);
     room.submitGuess({ playerId: room.game!.guesserId, text: `  ${room.game!.word.toUpperCase()} ` });
     expect(room.game!.outcome).toBe(RoundOutcome.CORRECT);
     expect(room.game!.scores).toEqual([1]);
@@ -250,7 +297,7 @@ describe('TOGETHER mode', () => {
 
     nextRoundNow(room);
     submitAll(room);
-    room.lockIn({ playerId: nonGuessers(room)[0] });
+    lockAll(room);
     expect(room.submitGuess({ playerId: nonGuessers(room)[0], text: room.game!.word })).toBe(false);
     expect(room.handleTimerExpired()).toBe(true);
     expect(room.game!.outcome).toBe(RoundOutcome.TIMEOUT);
@@ -346,7 +393,7 @@ describe('TEAMS mode', () => {
     expect(room.lockIn({ playerId: 'p2' })).toBe(true);
   });
 
-  it('the host may lock in as an opponent', () => {
+  it('a host on an opposing team has no vote to lock in', () => {
     const room = teamsRoom({ teams: [1, 0, 0, 1] });
     expect(room.game!.guesserTeam).toBe(0);
     expect(room.game!.guesserId).toBe('p2');
@@ -355,9 +402,10 @@ describe('TEAMS mode', () => {
     room.skipClue({ playerId: 'p4' });
     expect(room.phase).toBe(InterferencePhase.REVIEW);
     expect(room.getViewFor({ playerId: 'p1' })!.canToggle).toBe(false);
-    expect(room.getViewFor({ playerId: 'p1' })!.canLockIn).toBe(true);
+    expect(room.getViewFor({ playerId: 'p1' })!.canLockIn).toBe(false);
     expect(room.lockIn({ playerId: 'p4' })).toBe(false);
-    expect(room.lockIn({ playerId: 'p1' })).toBe(true);
+    expect(room.lockIn({ playerId: 'p1' })).toBe(false);
+    expect(room.lockIn({ playerId: 'p3' })).toBe(true);
     expect(room.phase).toBe(InterferencePhase.GUESSING);
   });
 
@@ -382,7 +430,7 @@ describe('TEAMS mode', () => {
     expect(room.game!.scores).toEqual([2, 0]);
     nextRoundNow(room);
     submitAll(room);
-    room.lockIn({ playerId: 'p1' });
+    lockAll(room);
     room.handleTimerExpired();
     expect(room.game!.outcome).toBe(RoundOutcome.TIMEOUT);
     expect(room.game!.scoreDeltas).toEqual([0, 0]);
@@ -459,7 +507,7 @@ describe('timers', () => {
     vi.useFakeTimers();
     const room = together({ settings: { guessTimerSeconds: 20 } });
     submitAll(room);
-    room.lockIn({ playerId: nonGuessers(room)[0] });
+    lockAll(room);
     expect(room.game!.timerSeconds).toBe(20);
     vi.advanceTimersByTime(20_000);
     expect(room.phase).toBe(InterferencePhase.ROUND_RESULT);
@@ -472,7 +520,7 @@ describe('timers', () => {
     const room = together({ settings: { clueTimerSeconds: 30, guessTimerSeconds: 20 } });
     submitAll(room);
     expect(room.hasRunningTimer()).toBe(false);
-    room.lockIn({ playerId: nonGuessers(room)[0] });
+    lockAll(room);
     room.submitGuess({ playerId: room.game!.guesserId, text: 'notthewordx' });
     expect(room.hasRunningTimer()).toBe(false);
   });
@@ -516,7 +564,7 @@ describe('disconnects and removals', () => {
     expect(room.game!.guesserId).toBe(guesserId);
     submitAll(room);
     expect(room.phase).toBe(InterferencePhase.REVIEW);
-    room.lockIn({ playerId: nonGuessers(room)[0] });
+    lockAll(room);
     expect(room.phase).toBe(InterferencePhase.GUESSING);
     expect(room.game!.outcome).toBeNull();
   });
@@ -525,7 +573,7 @@ describe('disconnects and removals', () => {
     const room = together();
     const guesserId = room.game!.guesserId;
     submitAll(room);
-    room.lockIn({ playerId: nonGuessers(room)[0] });
+    lockAll(room);
     room.getPlayer(guesserId)!.connected = false;
     room.reconcile();
     expect(room.phase).toBe(InterferencePhase.GUESSING);
@@ -543,7 +591,7 @@ describe('disconnects and removals', () => {
     vi.useFakeTimers();
     const room = together({ settings: { guessTimerSeconds: 20 } });
     submitAll(room);
-    room.lockIn({ playerId: nonGuessers(room)[0] });
+    lockAll(room);
     room.getPlayer(room.game!.guesserId)!.connected = false;
     room.reconcile();
     vi.advanceTimersByTime(20_000);
@@ -566,7 +614,7 @@ describe('disconnects and removals', () => {
     const notify = vi.fn();
     room.attach({ onStateChanged: notify });
     submitAll(room);
-    room.lockIn({ playerId: nonGuessers(room)[0] });
+    lockAll(room);
     room.removePlayer(room.game!.guesserId);
     expect(room.game!.voidReason).toBe(VoidReason.GUESSER_REMOVED);
     expect(notify).toHaveBeenCalledTimes(1);
@@ -726,8 +774,8 @@ describe('serialization', () => {
       const restored = roundTrip(room);
       expect(comparable(restored)).toEqual(comparable(room));
       const view = room.getViewFor({ playerId: 'p2' });
-      const expected = view && { ...view, participants: view.participants.map((p) => ({ ...p, connected: false })) };
-      expect(restored.getViewFor({ playerId: 'p2' })).toEqual(expected);
+      for (const p of restored.getActivePlayers()) p.connected = true;
+      expect(restored.getViewFor({ playerId: 'p2' })).toEqual(view);
     };
     check();
     room.startGame();
@@ -737,7 +785,7 @@ describe('serialization', () => {
     room.skipClue({ playerId: 'p4' });
     room.toggleClue({ playerId: 'p4', authorId: 'p3' });
     check();
-    room.lockIn({ playerId: 'p2' });
+    lockAll(room);
     check();
     room.submitGuess({ playerId: 'p1', text: 'wrongx' });
     check();
@@ -961,28 +1009,42 @@ describe('round result hold', () => {
     return { room, onStateChanged };
   }
 
-  it('ignores an early next round: nothing changes, and nothing is queued for later', () => {
+  it('ignores an early vote: nothing changes, and nothing is queued for later', () => {
     const { room, onStateChanged } = toResult();
     vi.advanceTimersByTime(RESULT_HOLD_MS - 1);
-    expect(room.nextRound()).toBe(false);
+    for (const playerId of ['p1', 'p2', 'p3']) expect(room.voteNextRound({ playerId })).toBe(false);
     vi.advanceTimersByTime(RESULT_HOLD_MS);
     expect(room.phase).toBe(InterferencePhase.ROUND_RESULT);
     expect(room.game!.roundIndex).toBe(0);
+    expect(room.game!.stepVotes).toEqual([]);
     expect(onStateChanged).not.toHaveBeenCalled();
   });
 
-  it('advances once the hold has passed, through to game over', () => {
+  it('advances once at least half of the connected players vote, guesser included, through to game over', () => {
     const { room } = toResult();
     vi.advanceTimersByTime(RESULT_HOLD_MS);
-    expect(room.nextRound()).toBe(true);
+    expect(room.voteNextRound({ playerId: 'p3' })).toBe(true);
+    expect(room.phase).toBe(InterferencePhase.ROUND_RESULT);
+    expect(room.voteNextRound({ playerId: 'p1' })).toBe(true);
     expect(room.phase).toBe(InterferencePhase.CLUING);
     expect(room.game!.roundIndex).toBe(1);
     playRoundToResult(room, { correct: false });
-    expect(room.nextRound()).toBe(false);
-    expect(room.phase).toBe(InterferencePhase.ROUND_RESULT);
+    expect(room.game!.stepVotes).toEqual([]);
     vi.advanceTimersByTime(RESULT_HOLD_MS);
-    expect(room.nextRound()).toBe(true);
+    room.voteNextRound({ playerId: 'p1' });
+    room.voteNextRound({ playerId: 'p2' });
     expect(room.phase).toBe(InterferencePhase.GAME_OVER);
+  });
+
+  it('a player leaving settles the vote after the grace', () => {
+    const { room } = toResult();
+    vi.advanceTimersByTime(RESULT_HOLD_MS);
+    room.voteNextRound({ playerId: 'p1' });
+    room.removePlayer('p2');
+    room.removePlayer('p3');
+    expect(room.phase).toBe(InterferencePhase.ROUND_RESULT);
+    vi.advanceTimersByTime(DISCONNECT_GRACE_MS);
+    expect(room.phase).not.toBe(InterferencePhase.ROUND_RESULT);
   });
 });
 
@@ -990,7 +1052,7 @@ describe('guesses', () => {
   it.each(['cat!', 'a cat', 'The cat.', 'an  "Cat"', '¡cat?', 'CATS', 'cat’s'])('accepts %j for cat', (text) => {
     const room = together({ players: 3 });
     submitAll(room);
-    room.lockIn({ playerId: 'p2' });
+    lockAll(room);
     room.game!.word = 'cat';
     room.submitGuess({ playerId: room.game!.guesserId, text });
     expect(room.game!.outcome).toBe(RoundOutcome.CORRECT);
@@ -1000,7 +1062,7 @@ describe('guesses', () => {
   it.each(['a', 'cart', 'ca t', 'acat', 'cat dog'])('rejects %j for cat', (text) => {
     const room = together({ players: 3 });
     submitAll(room);
-    room.lockIn({ playerId: 'p2' });
+    lockAll(room);
     room.game!.word = 'cat';
     room.submitGuess({ playerId: room.game!.guesserId, text });
     expect(room.game!.outcome).toBe(RoundOutcome.WRONG);
@@ -1121,7 +1183,7 @@ describe('regrade', () => {
   it('never applies to TIMEOUT or VOID', () => {
     const timeout = together({ players: 3 });
     submitAll(timeout);
-    timeout.lockIn({ playerId: 'p2' });
+    lockAll(timeout);
     timeout.handleTimerExpired();
     expect(timeout.game!.outcome).toBe(RoundOutcome.TIMEOUT);
     expect(timeout.canRegrade({ playerId: 'p2' })).toBe(false);
@@ -1176,5 +1238,84 @@ describe('regrade', () => {
     room.regrade({ playerId: room.hostId, correct: false });
     expect(room.game!.scoreDeltas).toEqual([0, 1, 1]);
     expect(room.game!.scores).toEqual([0, 1, 1]);
+  });
+});
+
+describe('settings during a game', () => {
+  it('keeps mode and team count, and takes the rest', () => {
+    const room = teamsRoom({ teams: [0, 0, 1, 1], settings: { turnsPerTeam: 2 } });
+    room.updateSettings({
+      mode: InterferenceMode.TOGETHER,
+      teamCount: 3,
+      turnsPerTeam: 3,
+      guessTimerSeconds: 90,
+      categories: ['food'],
+    });
+    expect(room.settings).toMatchObject({
+      mode: InterferenceMode.TEAMS,
+      teamCount: 2,
+      turnsPerTeam: 3,
+      guessTimerSeconds: 90,
+      categories: ['food'],
+    });
+    expect(room.game!.totalRounds).toBe(6);
+    room.updateSettings({ guessTimerSeconds: 0 });
+    playRoundToResult(room, { correct: true });
+    nextRoundNow(room);
+    expect(wordPool({ categories: ['food'] })).toContain(room.game!.word);
+  });
+
+  it('never shortens below the rounds already begun', () => {
+    const room = together({ settings: { rounds: 10 } });
+    playRoundToResult(room, { correct: true });
+    nextRoundNow(room);
+    room.updateSettings({ rounds: 1 });
+    expect(room.settings.rounds).toBe(2);
+    playRoundToResult(room, { correct: true });
+    nextRoundNow(room);
+    expect(room.phase).toBe(InterferencePhase.GAME_OVER);
+  });
+
+  it('shortening TEAMS still gives every team the same number of turns', () => {
+    const room = teamsRoom({ teams: [0, 0, 1, 1], settings: { turnsPerTeam: 5 } });
+    room.updateSettings({ turnsPerTeam: 1 });
+    expect(room.game!.totalRounds).toBe(2);
+  });
+
+  it('can extend a game from its last result screen', () => {
+    const room = together({ settings: { rounds: 1 } });
+    playRoundToResult(room, { correct: true });
+    room.updateSettings({ rounds: 3 });
+    nextRoundNow(room);
+    expect(room.phase).toBe(InterferencePhase.CLUING);
+  });
+});
+
+describe('guessing order', () => {
+  it('is shuffled at game start, and everyone still guesses once before anyone repeats', () => {
+    vi.mocked(Math.random).mockReturnValue(0);
+    const room = together({ players: 4, settings: { rounds: 4 } });
+    const order: string[] = [];
+    while (room.phase !== InterferencePhase.GAME_OVER) {
+      order.push(room.game!.guesserId);
+      playRoundToResult(room, { correct: true });
+      nextRoundNow(room);
+    }
+    expect(order).not.toEqual(['p1', 'p2', 'p3', 'p4']);
+    expect([...order].sort()).toEqual(['p1', 'p2', 'p3', 'p4']);
+  });
+
+  it('TEAMS shuffles which team starts too, and every team still gets the same number of turns', () => {
+    vi.mocked(Math.random).mockReturnValue(0);
+    const room = teamsRoom({ teams: [0, 0, 1, 1, 2, 2], settings: { turnsPerTeam: 2 } });
+    const teams: number[] = [];
+    while (room.phase !== InterferencePhase.GAME_OVER) {
+      teams.push(room.game!.guesserTeam!);
+      playRoundToResult(room, { correct: true });
+      nextRoundNow(room);
+    }
+    expect(teams[0]).not.toBe(0);
+    expect(teams.slice(3)).toEqual(teams.slice(0, 3));
+    expect([...teams].sort()).toEqual([0, 0, 1, 1, 2, 2]);
   });
 });

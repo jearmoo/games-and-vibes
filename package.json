@@ -14,6 +14,8 @@
     "dev:charades": "concurrently \"pnpm --filter @games/charades-server dev\" \"pnpm --filter @games/charades-client dev\"",
     "dev:decrypto": "concurrently \"pnpm --filter @games/decrypto-server dev\" \"pnpm --filter @games/decrypto-client dev\"",
     "dev:interference": "concurrently \"pnpm --filter @games/interference-server dev\" \"VITE_PORT=5179 INTERFERENCE_SERVER_PORT=4100 pnpm --filter @games/interference-client dev\"",
+    "dev:interference-worker": "pnpm --filter @games/interference-worker dev",
+    "deploy:interference": "pnpm --filter @games/interference-worker run deploy",
     "dev:landing": "pnpm --filter @games/landing dev",
     "bots": "pnpm --filter @games/bot-engine bots",
     "bots:next": "pnpm --filter @games/bot-engine bots:next",

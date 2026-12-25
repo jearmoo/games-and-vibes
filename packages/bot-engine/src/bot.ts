@@ -42,7 +42,14 @@ export class Bot<TState> {
   constructor(options: BotOptions<TState>) {
     this.options = options;
     this.state = options.strategy.initialState();
-    this.socket = io(options.url, { transports: ['websocket'], autoConnect: false });
+    // A game served under a path (https://arpitr.com/interference) has its socket there too. Passed whole, socket.io would
+    // read the path as a namespace.
+    const { origin, pathname } = new URL(options.url);
+    this.socket = io(origin, {
+      path: `${pathname.replace(/\/$/, '')}/socket.io`,
+      transports: ['websocket'],
+      autoConnect: false,
+    });
     this.scheduler = new ActionScheduler({
       emit: (action) => this.emit(action),
       timing: options.timing,

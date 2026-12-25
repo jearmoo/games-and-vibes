@@ -1,0 +1,24 @@
+{
+  "name": "@games/interference-worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:site": "pnpm --filter @games/server-core build && pnpm --filter @games/interference-shared build && VITE_BASE_PATH=/interference/ pnpm --filter @games/interference-client exec vite build --outDir ../worker/dist --emptyOutDir",
+    "dev": "pnpm run build:site && wrangler dev --port 4101",
+    "deploy": "pnpm run build:site && wrangler deploy",
+    "typecheck": "wrangler types > /dev/null && tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@games/interference-shared": "workspace:*",
+    "@games/server-core": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "socket.io": "^4.8.0",
+    "typescript": "^5.6.0",
+    "vitest": "^2.1.0",
+    "wrangler": "^4.168.0"
+  }
+}

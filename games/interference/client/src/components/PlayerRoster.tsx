@@ -1,14 +1,14 @@
 import { useState } from 'react';
 import { ConfirmModal } from '@games/client-core';
 import { InterferenceMode } from '@games/interference-shared';
-import { useGameStore, useIsHost, useMyPlayer } from '../store';
+import { useGameStore, useIsHost, useMyPlayer, useRoom } from '../store';
 import TeamDot from './TeamDot';
 
 type PendingAction = { kind: 'kick' | 'host'; id: string; name: string };
 
 /** Players card shared by the lobby and game over. The host can hand host to a connected player, and kick in the lobby. */
 export default function PlayerRoster({ allowKick }: { allowKick: boolean }) {
-  const room = useGameStore((s) => s.room)!;
+  const room = useRoom();
   const { kickPlayer, transferHost } = useGameStore.getState();
   const host = useIsHost();
   const me = useMyPlayer();

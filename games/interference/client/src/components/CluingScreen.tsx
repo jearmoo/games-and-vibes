@@ -13,19 +13,19 @@ import { useGameStore } from '../store';
 import RoundBanner from './RoundBanner';
 import SpectatorWaiting from './SpectatorWaiting';
 import ClueProgress from './ClueProgress';
-import RoleReveal from './RoleReveal';
+import SecretCard from './SecretCard';
 
 export default function CluingScreen({ game }: { game: InterferenceGameView }) {
   if (game.myRole === InterferenceRole.GUESSER) return <GuesserWaiting game={game} />;
   if (game.myRole === InterferenceRole.SPECTATOR) return <SpectatorWaiting game={game} />;
+  return <ClueGiver game={game} />;
+}
+
+function ClueGiver({ game }: { game: InterferenceGameView }) {
   return (
     <motion.div {...fadeInMotion} className="min-h-full flex flex-col p-4 gap-4 max-w-xl mx-auto w-full">
       <RoundBanner game={game} title="Write a clue" />
-      <div className="glass-card rounded-2xl p-6 border border-white/5 text-center">
-        <div className="text-gray-500 text-[10px] uppercase tracking-wider mb-2">Secret word</div>
-        <div className="font-display text-4xl text-white tracking-wider break-words">{game.secretWord}</div>
-      </div>
-      {game.mode === InterferenceMode.SOLO && <RoleReveal game={game} />}
+      <SecretCard game={game} />
       <ClueForm game={game} />
       <ClueProgress game={game} />
     </motion.div>

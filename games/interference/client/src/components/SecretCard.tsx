@@ -1,0 +1,116 @@
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { InterferenceMode } from '@games/interference-shared';
+import type { InterferenceGameView } from '@games/interference-shared';
+
+const ROLES = {
+  honest: {
+    name: 'Honest',
+    goal: 'Help the guesser get it',
+    box: 'bg-emerald-500/15 border-emerald-500/40',
+    text: 'text-emerald-400',
+  },
+  saboteur: {
+    name: 'Saboteur',
+    goal: 'Steer the guess wrong',
+    box: 'bg-red-500/15 border-red-500/40',
+    text: 'text-red-400',
+  },
+} as const;
+
+const REVEAL_KEYS = new Set([' ', 'Enter']);
+/** A press must last this long before the card opens, so a tap or the start of a scroll shows nothing. */
+const HOLD_DELAY_MS = 200;
+/** Moving the pointer further than this before the delay ends cancels the reveal. */
+const HOLD_SLOP_PX = 8;
+
+/**
+ * A clue giver's secret word, and in SOLO their role, shown together only while the card is held (or Space or Enter is).
+ * The hidden content keeps its space, so the card does not resize under the finger. Vertical swipes scroll the page.
+ */
+export default function SecretCard({ game, compact = false }: { game: InterferenceGameView; compact?: boolean }) {
+  const [held, setHeld] = useState(false);
+  const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pressStart = useRef<{ x: number; y: number } | null>(null);
+  const solo = game.mode === InterferenceMode.SOLO;
+  const role = game.isSaboteur ? ROLES.saboteur : ROLES.honest;
+  const hint = solo ? 'Hold to see the word and your role' : 'Hold to see the word';
+
+  const cancelTimer = () => {
+    if (holdTimer.current) clearTimeout(holdTimer.current);
+    holdTimer.current = null;
+  };
+  useEffect(() => cancelTimer, []);
+  const hide = () => {
+    cancelTimer();
+    setHeld(false);
+  };
+
+  const onPointerDown = (e: PointerEvent) => {
+    hide();
+    pressStart.current = { x: e.clientX, y: e.clientY };
+    holdTimer.current = setTimeout(() => {
+      holdTimer.current = null;
+      setHeld(true);
+    }, HOLD_DELAY_MS);
+  };
+  const onPointerMove = (e: PointerEvent) => {
+    const start = pressStart.current;
+    if (!start || !holdTimer.current) return;
+    if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > HOLD_SLOP_PX) hide();
+  };
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (!REVEAL_KEYS.has(e.key)) return;
+    e.preventDefault();
+    setHeld(true);
+  };
+  const onKeyUp = (e: KeyboardEvent) => {
+    if (REVEAL_KEYS.has(e.key)) hide();
+  };
+
+  const spoken = solo ? `Word: ${game.secretWord}. ${role.name}: ${role.goal}` : `Word: ${game.secretWord}`;
+  const openBox = solo ? role.box : 'bg-surface-raised border-white/20';
+
+  return (
+    <button
+      type="button"
+      aria-label={held ? spoken : hint}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={hide}
+      onPointerLeave={hide}
+      onPointerCancel={hide}
+      onKeyDown={onKeyDown}
+      onKeyUp={onKeyUp}
+      onBlur={hide}
+      onContextMenu={(e) => e.preventDefault()}
+      className={`relative w-full shrink-0 rounded-2xl border text-center px-4 select-none touch-pan-y [-webkit-touch-callout:none] ${
+        compact ? 'py-2' : 'py-6'
+      } ${held ? openBox : 'bg-surface-raised border-white/10'}`}
+    >
+      <div aria-hidden="true" className={held ? '' : 'invisible'}>
+        {!compact && <div className="text-gray-400 text-[10px] uppercase tracking-wider mb-1">Secret word</div>}
+        <div className={`font-display text-white tracking-wider break-words ${compact ? 'text-xl' : 'text-4xl'}`}>
+          {game.secretWord}
+        </div>
+        {solo && (
+          <>
+            <div className={`font-display tracking-wider ${compact ? 'text-xl' : 'text-5xl mt-4'} ${role.text}`}>
+              {role.name}
+            </div>
+            <div className={`text-gray-300 ${compact ? 'text-xs' : 'text-sm mt-1'}`}>{role.goal}</div>
+          </>
+        )}
+      </div>
+      {!held && (
+        <div
+          aria-hidden="true"
+          className={`absolute inset-0 flex items-center justify-center px-4 text-gray-300 tracking-wider ${
+            compact ? 'text-sm' : 'text-base'
+          }`}
+        >
+          {hint}
+        </div>
+      )}
+    </button>
+  );
+}

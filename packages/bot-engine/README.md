@@ -30,13 +30,13 @@ Bots join and pick teams on their own, then hold everything else. Each held acti
 
 `bots:next` prints what it released (`[released] Bot 1: submit clue "big"`), then what the bots hold next. When nothing is held it prints `nothing pending: the game is waiting on you`. In the bots terminal itself, Enter releases everything and a number then Enter releases that many.
 
-Lock in and next round are held too, with no waiting delay, and labelled `(or lock in yourself in the browser)` when you could do it. Do it in the browser first and the held action is dropped (`[dropped] Bot 1: lock in round 2 ... (no longer needed)`). See [Step mode](#step-mode) for how it works.
+Every bot's vote to lock in or go to the next round is held too, with no waiting delay, and labelled `(or vote yourself in the browser)` when you have a vote. Once half have voted the held votes are dropped (`[dropped] Bot 1: vote to lock in round 2 ... (no longer needed)`). See [Step mode](#step-mode) for how it works.
 
 Prefer the bots moving on their own, only slower? Add `--slow 3` to a normal run to triple every bot delay.
 
 ### Fill mode
 
-Bots in Interference do not try to play well. They only put in input wherever the game waits on someone other than you: clues, opponent skips, guesses and team joins happen within a couple of seconds. Steps you can do yourself (toggling clues, lock in, next round) are left to you. A bot steps in only when you are not in the way (for example you are the guesser), or after a generous wait: 20s in REVIEW whenever you are in the round and can toggle clues, even as an opponent who cannot lock in, and 12s on the result screen.
+Bots in Interference do not try to play well. They only put in input wherever the game waits on someone other than you: clues, opponent skips, guesses and team joins happen within a couple of seconds. Toggling clues is left to you. Lock in and next round need half of the voters: bots vote right after you do, or when you are not in the way (for example you are the guesser), or after a generous wait: 20s in REVIEW whenever you are in the round and can toggle clues, even as an opponent who cannot lock in, and 12s on the result screen.
 
 1. `pnpm run dev:interference`, open http://localhost:5179 and create a room. You are host and first in join order.
 2. In the lobby turn both timers off, so nothing moves on without you.
@@ -48,7 +48,7 @@ Bots in Interference do not try to play well. They only put in input wherever th
 pnpm run bots -- --game interference --room ABCD --count 3
 ```
 
-Round 1 you are the guesser: watch the waiting screen during REVIEW, then guess. Round 2 you are a clue giver: submit a clue, see the bots' clues in REVIEW (duplicates arrive pre cancelled), toggle, lock in.
+The guessing order is random. As the guesser: watch the waiting screen during REVIEW, then guess. As a clue giver: submit a clue, see the bots' clues in REVIEW (duplicates arrive pre cancelled), toggle, lock in.
 
 **Teams, 2 teams** (turns per team 2). Join the first team yourself before adding bots, so bots balance around you:
 
@@ -56,7 +56,7 @@ Round 1 you are the guesser: watch the waiting screen during REVIEW, then guess.
 pnpm run bots -- --game interference --room ABCD --count 3
 ```
 
-Round 1 guesser. Round 2 opponent: the other team guesses, your clue is optional (submit or skip) and you cannot lock in, so a bot does it right away. Round 3 clue giver on the guessing team: your clue is required and lock in is yours.
+The order is random. As the guesser: guess. As an opponent: the other team guesses, your clue is optional (submit or skip) and you have no vote to lock in, so the bots do it. As a clue giver on the guessing team: your clue is required and you vote to lock in.
 
 **Teams, 3 teams** (turns per team 2). Join the first team yourself, then:
 
@@ -72,7 +72,7 @@ Round 1 guesser, rounds 2 and 3 opponent (two different guessing teams), round 4
 pnpm run bots -- --game interference --room ABCD --count 4
 ```
 
-Clue givers review together as in Together mode (the first bot giver locks in), and every manual cancel or restore shows who made it. As a clue giver hold the role bar to see whether you are honest or a saboteur. Saboteur bots copy the shared clue half the time (so it cancels) and plant a decoy otherwise; bot guessers guess the first surviving clue, or the fixed word `static` when none survived.
+Clue givers review together as in Together mode (every bot giver votes to lock in), and every manual cancel or restore shows who made it. As a clue giver hold the card to see the word and whether you are honest (green) or a saboteur (red). Saboteur bots copy the shared clue half the time (so it cancels) and plant a decoy otherwise; bot guessers guess the first surviving clue, or the fixed word `static` when none survived.
 
 Rematch: at GAME_OVER change settings and start again. If you reloaded your tab and the server moved host to a bot, that bot hands host straight back to you (the earliest joined connected human), also in `--step` without waiting for `bots:next`. Bots stay seated and join teams if you switch to Teams. Shorter bot waits: add `--opt reviewDelay=5 --opt resultDelay=3`.
 
@@ -146,7 +146,7 @@ The server must already be running. Game servers resolve `@games/server-core` an
 | `saboteurs`   | 0        | SOLO saboteurs per round, 0 = Auto (ceil(clue givers / 3)), else 1 to 5                              |
 | `clueTimer`   | 15       | clue timer seconds, 0 = off                                                                          |
 | `guessTimer`  | 10       | guess timer seconds, 0 = off                                                                         |
-| `reviewDelay` | 20       | fill: seconds before a bot locks in while you can toggle or lock in (not used in `--step`)           |
+| `reviewDelay` | 20       | fill: seconds before bots vote to lock in while you can toggle or vote (not used in `--step`)        |
 | `resultDelay` | 12       | fill: seconds before a bot advances the result screen while you are connected (not used in `--step`) |
 
 ```bash

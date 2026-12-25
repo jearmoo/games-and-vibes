@@ -54,6 +54,8 @@ describe('interference handlers', () => {
   }
 
   beforeEach(() => {
+    // Keeps the guessing order in join order, so host1 guesses first.
+    vi.spyOn(Math, 'random').mockReturnValue(0.999999);
     const mock = createMockSocketContext<InterferenceRoom>(socketOpts);
     socket = mock.socket;
     io = mock.io;
@@ -101,6 +103,7 @@ describe('interference handlers', () => {
     expect(giverView.clues!.map((c) => c.text).sort()).toEqual([...clues].sort());
 
     act('p2', InterferenceEvent.ReviewLock);
+    act('p3', InterferenceEvent.ReviewLock);
     expect(room.phase).toBe(InterferencePhase.GUESSING);
     const afterLock = viewsFor(HOST_SOCKET).at(-1)!;
     expect(afterLock.secretWord).toBeNull();
@@ -118,7 +121,7 @@ describe('interference handlers', () => {
     expect(room.game!.clues).toHaveLength(0);
   });
 
-  it('plays a full round through handlers and anyone can advance once the result hold ends', () => {
+  it('plays a full round through handlers and half of the players advance once the result hold ends', () => {
     vi.useFakeTimers();
     const completed = vi.spyOn(metrics, 'gameCompleted');
     const room = setupRoom({ players: 3 });
@@ -137,13 +140,17 @@ describe('interference handlers', () => {
     vi.advanceTimersByTime(RESULT_HOLD_MS);
     expect(room.phase).toBe(InterferencePhase.ROUND_RESULT);
     act('p3', InterferenceEvent.RoundNext);
+    act('p3', InterferenceEvent.RoundNext, { ready: false });
+    act('p2', InterferenceEvent.RoundNext);
+    expect(room.phase).toBe(InterferencePhase.ROUND_RESULT);
+    act('host1', InterferenceEvent.RoundNext);
     expect(room.phase).toBe(InterferencePhase.GAME_OVER);
     expect(completed).toHaveBeenCalledTimes(1);
     expect(viewsFor(HOST_SOCKET).at(-1)!.final!.scores).toEqual([1]);
     vi.useRealTimers();
   });
 
-  it('only the guessing team toggles in TEAMS review, and the host may lock in', () => {
+  it('only the guessing team toggles in TEAMS review, and only they vote to lock in', () => {
     const room = setupRoom({ players: 4 });
     act('host1', InterferenceEvent.SettingsUpdate, { mode: InterferenceMode.TEAMS, teamCount: 2 });
     for (const [id, team] of [
@@ -167,6 +174,8 @@ describe('interference handlers', () => {
     act('p4', InterferenceEvent.ReviewLock);
     expect(room.phase).toBe(InterferencePhase.REVIEW);
     act('host1', InterferenceEvent.ReviewLock);
+    expect(room.phase).toBe(InterferencePhase.REVIEW);
+    act('p3', InterferenceEvent.ReviewLock);
     expect(room.phase).toBe(InterferencePhase.GUESSING);
   });
 
@@ -176,10 +185,20 @@ describe('interference handlers', () => {
     act('p2', InterferenceEvent.ClueSubmit, { text: 'alphax' });
     act('p3', InterferenceEvent.ClueSubmit, { text: 'betax' });
     act('p2', InterferenceEvent.ReviewLock);
+    act('p3', InterferenceEvent.ReviewLock);
     act('p2', InterferenceEvent.GuessSubmit, { text: 'notthewordx' });
     expect(room.phase).toBe(InterferencePhase.GUESSING);
     act('host1', InterferenceEvent.GuessSubmit, { text: 'notthewordx' });
     expect(room.game!.outcome).toBe('WRONG');
+  });
+
+  it('sends everyone a fresh view when the host changes settings during a game', () => {
+    const room = setupRoom({ players: 4 });
+    act('host1', InterferenceEvent.GameStart);
+    act('p2', InterferenceEvent.SettingsUpdate, { rounds: 7 });
+    expect(room.game!.totalRounds).not.toBe(7);
+    act('host1', InterferenceEvent.SettingsUpdate, { rounds: 7 });
+    expect(viewsFor('sock3').at(-1)!.totalRounds).toBe(7);
   });
 
   it('settings and start are host only, team join broadcasts', () => {
@@ -283,7 +302,7 @@ describe('interference handlers', () => {
         .at(-1)!
         .clues!.find((c) => c.authorId === first)!.toggledByName,
     ).toBe(room.getPlayer(second)!.name);
-    act(first, InterferenceEvent.ReviewLock);
+    for (const id of room.game!.participantIds) act(id, InterferenceEvent.ReviewLock);
     expect(room.phase).toBe(InterferencePhase.GUESSING);
     expect(viewsFor(guesserSocket).at(-1)!.clues).toHaveLength(4);
   });
@@ -308,6 +327,7 @@ describe('interference handlers', () => {
     act('p2', InterferenceEvent.ClueSubmit, { text: 'alphax' });
     act('p3', InterferenceEvent.ClueSubmit, { text: 'betax' });
     act('p2', InterferenceEvent.ReviewLock);
+    act('p3', InterferenceEvent.ReviewLock);
     act('host1', InterferenceEvent.GuessSubmit, { text: 'notthewordx' });
     expect(room.game!.scores).toEqual([0]);
     act('p3', InterferenceEvent.ResultRegrade, { correct: 'yes' });

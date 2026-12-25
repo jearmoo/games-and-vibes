@@ -35,6 +35,9 @@ function solo({
   settings,
 }: { players?: number; settings?: Partial<InterferenceSettings> } = {}): InterferenceRoom {
   const room = makeRoom({ players, settings });
+  // The guessing order is shuffled first: keep it in join order, then leave the dealing random.
+  const random = vi.spyOn(Math, 'random');
+  for (let i = 1; i < room.getActivePlayers().length; i++) random.mockReturnValueOnce(0.999999);
   room.startGame();
   return room;
 }
@@ -60,15 +63,22 @@ function submitAll(room: InterferenceRoom, ids: string[] = givers(room)): void {
 
 function nextRoundNow(room: InterferenceRoom): void {
   if (room.game) room.game.resultAt = Date.now() - RESULT_HOLD_MS;
-  room.nextRound();
+  for (const p of room.getActivePlayers())
+    if (room.voteNextRound({ playerId: p.id }) && room.phase !== InterferencePhase.ROUND_RESULT) return;
 }
 
 type Plan = 'correct' | 'wrong' | 'timeout';
 
-/** REVIEW in SOLO works as in TOGETHER: the host (or any clue giver) locks in. */
+/** Every clue giver votes to lock in. */
+function lockAll(room: InterferenceRoom): void {
+  for (const playerId of room.game!.participantIds) room.lockIn({ playerId });
+}
+
+/** REVIEW in SOLO works as in TOGETHER: the clue givers vote to lock in. */
 function lockReview(room: InterferenceRoom): void {
   expect(room.phase).toBe(InterferencePhase.REVIEW);
-  expect(room.lockIn({ playerId: room.hostId })).toBe(true);
+  lockAll(room);
+  expect(room.phase).toBe(InterferencePhase.GUESSING);
 }
 
 function finishGuess(room: InterferenceRoom, plan: Plan): void {
@@ -179,24 +189,23 @@ describe('SOLO dealing', () => {
     expect(saboteurs(solo({ players: 4, settings: { saboteurCount: 5 } }))).toHaveLength(1);
   });
 
-  it('is uniform over participants, not tied to seat order', () => {
+  it('is uniform over players, not tied to seat order', () => {
     vi.spyOn(Math, 'random').mockImplementation(seededRandom(42));
     const players = 7;
     const hits = new Map<string, number>();
     const starts = 3000;
-    let giversPerRound = 0;
     let saboteursPerRound = 0;
     for (let i = 0; i < starts; i++) {
       const room = makeRoom({ players });
       room.startGame();
-      giversPerRound = givers(room).length;
       saboteursPerRound = saboteurs(room).length;
       for (const id of saboteurs(room)) hits.set(id, (hits.get(id) ?? 0) + 1);
       room.clearTimer();
       rooms.pop();
     }
-    const expectedRate = saboteursPerRound / giversPerRound;
-    for (let i = 2; i <= players; i++) {
+    // Everyone is equally likely to guess first, and then equally likely to be dealt a saboteur.
+    const expectedRate = saboteursPerRound / players;
+    for (let i = 1; i <= players; i++) {
       expect(Math.abs((hits.get(`p${i}`) ?? 0) / starts - expectedRate)).toBeLessThan(0.03);
     }
   });
@@ -210,7 +219,7 @@ describe('SOLO phases', () => {
     expect(room.phase).toBe(InterferencePhase.CLUING);
     submitAll(room);
     expect(room.phase).toBe(InterferencePhase.REVIEW);
-    expect(room.lockIn({ playerId: givers(room)[0] })).toBe(true);
+    lockAll(room);
     expect(room.phase).toBe(InterferencePhase.GUESSING);
   });
 
@@ -252,7 +261,7 @@ describe('SOLO phases', () => {
     const sab = saboteurs(room)[0];
     expect(room.toggleClue({ playerId: sab, authorId: c })).toBe(true);
     expect(room.toggleClue({ playerId: room.game!.guesserId, authorId: d })).toBe(false);
-    room.lockIn({ playerId: a });
+    lockAll(room);
     expect(viewOf(room, room.game!.guesserId).clues).toEqual([{ text: 'catx', cancelled: false }]);
   });
 
@@ -271,7 +280,7 @@ describe('SOLO phases', () => {
       toggledByName: room.getPlayer(a)!.name,
     });
     expect(viewOf(room, room.game!.guesserId).clues).toBeNull();
-    room.lockIn({ playerId: a });
+    lockAll(room);
     const guesserClues = viewOf(room, room.game!.guesserId).clues!;
     expect(guesserClues.every((c) => c.authorName !== undefined && c.toggledByName === undefined)).toBe(true);
     finishGuess(room, 'wrong');
@@ -667,7 +676,7 @@ describe('SOLO guesser offline in GUESSING', () => {
     room.startGame();
     const guesserId = room.game!.guesserId;
     submitAll(room);
-    room.lockIn({ playerId: room.hostId });
+    lockAll(room);
     room.getPlayer(guesserId)!.connected = false;
     room.reconcile();
     vi.advanceTimersByTime(DISCONNECT_GRACE_MS * 2);
@@ -729,7 +738,7 @@ describe('SOLO edges', () => {
       room.updateSettings({ mode });
       room.startGame();
       submitAll(room);
-      if (room.phase === InterferencePhase.REVIEW) room.lockIn({ playerId: 'p1' });
+      if (room.phase === InterferencePhase.REVIEW) lockAll(room);
       const giverView = viewOf(room, givers(room)[0]);
       for (const clue of giverView.clues!) expect(clue.authorTeam).toBeNull();
     }
@@ -811,10 +820,10 @@ describe('SOLO serialization', () => {
     const check = () => {
       const restored = roundTrip(room);
       expect(restored.game).toEqual(room.game);
+      for (const p of restored.getActivePlayers()) p.connected = true;
       for (const id of ['p1', 'p2', 'p3', 'p4', 'p5']) {
         const view = viewOf(room, id);
-        const expected = { ...view, participants: view.participants.map((p) => ({ ...p, connected: false })) };
-        expect(restored.getViewFor({ playerId: id })).toEqual(expected);
+        expect(restored.getViewFor({ playerId: id })).toEqual(view);
       }
     };
     check();
@@ -849,8 +858,9 @@ describe('SOLO serialization', () => {
     rooms.push(restored);
     expect(restored.settings.turnsPerPlayer).toBe(2);
     expect(restored.getViewFor({ playerId: 'p2' })!.isSaboteur).toBe(false);
+    for (const p of restored.getActivePlayers()) p.connected = true;
     submitAll(restored);
-    restored.lockIn({ playerId: 'p2' });
+    lockAll(restored);
     restored.submitGuess({ playerId: restored.game!.guesserId, text: restored.game!.word });
     const result = restored.getViewFor({ playerId: 'p2' })!.result!;
     expect(result.scoreDeltas).toEqual([1]);
@@ -899,5 +909,26 @@ describe('SOLO regrade', () => {
       if (room.phase !== InterferencePhase.GAME_OVER) playRound(room, 'timeout');
     }
     expect(viewOf(room, 'p1').final!.winnerIds).toEqual([guesserId]);
+  });
+});
+
+describe('SOLO settings during a game', () => {
+  it('changes the length and keeps turns equal when shortened', () => {
+    const room = solo({ players: 4, settings: { turnsPerPlayer: 1 } });
+    room.updateSettings({ turnsPerPlayer: 3 });
+    expect(room.game!.totalRounds).toBe(12);
+    room.game!.guessTurns = { p1: 2, p2: 1, p3: 1, p4: 1 };
+    room.game!.roundIndex = 4;
+    room.updateSettings({ turnsPerPlayer: 1 });
+    expect(room.settings.turnsPerPlayer).toBe(2);
+    expect(room.game!.totalRounds).toBe(8);
+  });
+
+  it('leaves the saboteurs of the current round alone', () => {
+    const room = solo({ players: 7, settings: { saboteurCount: 1 } });
+    const dealt = saboteurs(room);
+    room.updateSettings({ saboteurCount: 3 });
+    expect(saboteurs(room)).toEqual(dealt);
+    expect(room.game!.saboteurCount).toBe(1);
   });
 });

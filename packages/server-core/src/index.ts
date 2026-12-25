@@ -3,6 +3,8 @@ export { BaseRoom, normalizePlayerName } from './BaseRoom.js';
 export type { PersistedSeatRules } from './BaseRoom.js';
 export { RoomManager } from './RoomManager.js';
 export { createGameServer } from './createServer.js';
+export { handleGameConnection } from './gameConnection.js';
+export type { GameConnectionOptions } from './gameConnection.js';
 export { JsonFileStore } from './store.js';
 export type { RoomStore, MetricsStore } from './store.js';
 export { MetricsCollector } from './metrics.js';

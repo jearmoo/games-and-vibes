@@ -156,8 +156,8 @@ async function playRound({
   const opponentsWithLock = nonHostOpponents.filter((client) => client.view?.canLockIn);
   assert.deepEqual(opponentsWithLock, [], `${scenario}: opponents must not be able to lock in`);
   if (nonHostOpponents.length > 0) nonHostOpponents[0].socket.emit('review:lock');
-  const locker = required.find((client) => client.view?.canLockIn) as ScriptedClient;
-  assert.ok(locker, `${scenario}: a guesser teammate can lock in`);
+  const voters = required.filter((client) => client.view?.canLockIn);
+  assert.ok(voters.length > 0, `${scenario}: a guesser teammate can vote to lock in`);
 
   // Everything the guesser socket received before lock in must be free of the word and every clue.
   const beforeLock = guesser.received.slice(guesserLogStart);
@@ -168,7 +168,7 @@ async function playRound({
     }
   }
 
-  locker.socket.emit('review:lock');
+  for (const voter of voters) voter.socket.emit('review:lock');
   const guessing = await guesser.waitForView({
     description: `GUESSING of round ${round}`,
     predicate: (view) => view.roundNumber === round && view.phase === InterferencePhase.GUESSING,
@@ -207,13 +207,10 @@ async function playRound({
 /** The server ignores Next until RESULT_HOLD_MS after the result, so wait it out (plus slack) before asking. */
 const RESULT_HOLD_WAIT_MS = RESULT_HOLD_MS + 250;
 
-async function nextRound({ client }: { client: ScriptedClient }) {
-  await new Promise((wake) => setTimeout(wake, RESULT_HOLD_WAIT_MS));
-  client.socket.emit('round:next');
-}
-
+/** Everyone votes to move on; half is enough and the server ignores the rest. */
 async function advance({ clients }: { clients: ScriptedClient[] }) {
-  await nextRound({ client: clients[clients.length - 1] });
+  await new Promise((wake) => setTimeout(wake, RESULT_HOLD_WAIT_MS));
+  for (const client of clients) client.socket.emit('round:next');
 }
 
 /** TOGETHER, 4 players, 1 round: correct guess scores +1 shared. */
@@ -287,25 +284,28 @@ async function teamsScoring({ url, log }: ScenarioInput): Promise<ScriptedRoundR
     }
     clients[0].socket.emit('game:start');
 
-    const plans: { plan: GuessPlan; deltas: number[]; scores: number[] }[] = [
-      { plan: 'wrong', deltas: [0, 1, 1], scores: [0, 1, 1] },
-      { plan: 'correct', deltas: [0, 1, 0], scores: [0, 2, 1] },
-      { plan: 'wrong', deltas: [1, 1, 0], scores: [1, 3, 1] },
-    ];
+    // Team order is shuffled at game start, so expected scores follow whichever team guesses.
+    const plans: GuessPlan[] = ['wrong', 'correct', 'wrong'];
+    const guessingTeams: number[] = [];
+    let expected = [0, 0, 0];
     const reports: ScriptedRoundReport[] = [];
-    for (const [index, { plan, deltas, scores }] of plans.entries()) {
+    for (const [index, plan] of plans.entries()) {
       const round = index + 1;
       const { result, report } = await playRound({ clients, round, plan, scenario: `${scenario} round ${round}` });
       log(`${scenario}: ${JSON.stringify(report)}`);
-      assert.equal(result.guesserTeam, index, `${scenario}: guesser team rotates`);
+      const guessing = result.guesserTeam as number;
+      assert.ok(!guessingTeams.includes(guessing), `${scenario}: guesser team rotates`);
+      guessingTeams.push(guessing);
+      const deltas = expected.map((_, team) => Number((team === guessing) === (plan === 'correct')));
+      expected = expected.map((score, team) => score + deltas[team]);
       assert.deepEqual(report.scoreDeltas, deltas, `${scenario} round ${round} deltas`);
-      assert.deepEqual(report.scores, scores, `${scenario} round ${round} scores`);
+      assert.deepEqual(report.scores, expected, `${scenario} round ${round} scores`);
       reports.push(report);
       await advance({ clients });
     }
     const [over] = await viewsAt({ clients, round: 3, phase: InterferencePhase.GAME_OVER });
-    assert.deepEqual(over.final?.scores, [1, 3, 1]);
-    assert.deepEqual(over.final?.winningTeams, [1]);
+    assert.deepEqual(over.final?.scores, expected);
+    assert.deepEqual(over.final?.winningTeams, [guessingTeams[1]]);
     return reports;
   } finally {
     for (const client of clients) client.stop();
@@ -400,7 +400,7 @@ async function soloScoring({ url, log }: ScenarioInput): Promise<ScriptedRoundRe
       await markedBy({ cancelled: true });
       meddler.socket.emit('review:toggle', { authorId: target.playerId });
       await markedBy({ cancelled: false });
-      target.socket.emit('review:lock');
+      for (const giver of givers) giver.socket.emit('review:lock');
 
       const guessing = await guesser.waitForView({
         description: `GUESSING of round ${round}`,
@@ -514,7 +514,7 @@ async function soloOffline({ url, log }: ScenarioInput): Promise<ScriptedRoundRe
       predicate: (view) => view.roundNumber === round && view.phase === InterferencePhase.REVIEW,
       timeoutMs: OFFLINE_WAIT_MS,
     });
-    givers[0].socket.emit('review:lock');
+    for (const giver of givers) giver.socket.emit('review:lock');
     await guesser.waitForView({
       description: `GUESSING of round ${round}`,
       predicate: (view) => view.roundNumber === round && view.phase === InterferencePhase.GUESSING,
@@ -564,7 +564,7 @@ async function soloOffline({ url, log }: ScenarioInput): Promise<ScriptedRoundRe
     first.guesser.socket.emit('guess:submit', { text: WRONG_GUESS });
     const r1 = await finish({ round: 1, label: 'giver dropped' });
     assert.equal(r1.isLastRound, false);
-    await nextRound({ client: [...online][0] });
+    await advance({ clients: [...online] });
 
     const second = await startCluing({ round: 2 });
     drop(second.guesser);
@@ -581,14 +581,14 @@ async function soloOffline({ url, log }: ScenarioInput): Promise<ScriptedRoundRe
       `${scenario}: nobody scores`,
     );
     await finish({ round: 2, label: 'guesser dropped' });
-    await nextRound({ client: [...online][0] });
+    await advance({ clients: [...online] });
 
     const third = await startCluing({ round: 3 });
     assert.notEqual(third.guesser, absent, `${scenario}: no ghost turn for the absent player`);
     third.guesser.socket.emit('guess:submit', { text: WRONG_GUESS });
     const r3 = await finish({ round: 3, label: 'last connected turn' });
     assert.equal(r3.isLastRound, true, `${scenario}: no connected player owes a turn after round 3`);
-    await nextRound({ client: [...online][0] });
+    await advance({ clients: [...online] });
 
     const [over] = await viewsAt({ clients: [...online], round: 3, phase: InterferencePhase.GAME_OVER });
     assert.equal(over.standings.length, 4, `${scenario}: standings keep the offline seats`);

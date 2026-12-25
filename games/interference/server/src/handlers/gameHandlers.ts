@@ -6,6 +6,7 @@ import {
   type GuessSubmitPayload,
   type ResultRegradePayload,
   type ReviewTogglePayload,
+  type StepVotePayload,
 } from '@games/interference-shared';
 import type { InterferenceRoom } from '../InterferenceRoom.js';
 import { broadcastState } from '../broadcastState.js';
@@ -53,11 +54,11 @@ export function registerRoundHandlers(ctx: SocketContext<InterferenceRoom>): voi
     broadcastState({ room, io });
   });
 
-  socket.on(InterferenceEvent.ReviewLock, () => {
+  socket.on(InterferenceEvent.ReviewLock, (payload?: StepVotePayload) => {
     const acting = actingPlayer(ctx);
     if (!acting) return;
     const { room, playerId } = acting;
-    if (!room.lockIn({ playerId })) return;
+    if (!room.lockIn({ playerId, ready: payload?.ready !== false })) return;
     broadcastState({ room, io });
   });
 
@@ -78,11 +79,11 @@ export function registerRoundHandlers(ctx: SocketContext<InterferenceRoom>): voi
     broadcastState({ room, io });
   });
 
-  socket.on(InterferenceEvent.RoundNext, () => {
+  socket.on(InterferenceEvent.RoundNext, (payload?: StepVotePayload) => {
     const acting = actingPlayer(ctx);
     if (!acting) return;
-    const { room } = acting;
-    if (!room.nextRound()) return;
+    const { room, playerId } = acting;
+    if (!room.voteNextRound({ playerId, ready: payload?.ready !== false })) return;
     if (room.phase === InterferencePhase.GAME_OVER) metrics.gameCompleted();
     broadcastState({ room, io });
   });

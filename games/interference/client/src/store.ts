@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { create } from 'zustand';
 import { leaveRoom } from '@games/client-core';
 import { InterferenceEvent, InterferencePhase, TEAM_COLORS } from '@games/interference-shared';
@@ -46,9 +47,11 @@ export interface GameStore {
   skipClue: () => void;
   retractClue: () => void;
   toggleClue: (args: { authorId: string }) => void;
-  lockIn: () => void;
+  /** Votes to lock in, or takes the vote back with ready false. */
+  lockIn: (args: { ready: boolean }) => void;
   submitGuess: (args: { text: string }) => void;
-  nextRound: () => void;
+  /** Votes for the next round, or takes the vote back with ready false. */
+  nextRound: (args: { ready: boolean }) => void;
   regrade: (args: { correct: boolean }) => void;
 }
 
@@ -96,9 +99,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
   skipClue: () => socket.emit(InterferenceEvent.ClueSkip),
   retractClue: () => socket.emit(InterferenceEvent.ClueRetract),
   toggleClue: ({ authorId }) => socket.emit(InterferenceEvent.ReviewToggle, { authorId }),
-  lockIn: () => socket.emit(InterferenceEvent.ReviewLock),
+  lockIn: ({ ready }) => socket.emit(InterferenceEvent.ReviewLock, { ready }),
   submitGuess: ({ text }) => socket.emit(InterferenceEvent.GuessSubmit, { text }),
-  nextRound: () => socket.emit(InterferenceEvent.RoundNext),
+  nextRound: ({ ready }) => socket.emit(InterferenceEvent.RoundNext, { ready }),
   regrade: ({ correct }) => socket.emit(InterferenceEvent.ResultRegrade, { correct }),
 }));
 
@@ -111,6 +114,17 @@ export function usePhase(): InterferencePhase | null {
     if (!s.room) return null;
     return s.game?.phase ?? InterferencePhase.LOBBY;
   });
+}
+
+/**
+ * The current room, for screens shown only inside one. Leaving clears the room while its screen is still fading out, so
+ * this keeps returning the last room until the screen unmounts.
+ */
+export function useRoom(): InterferenceRoomDTO {
+  const room = useGameStore((s) => s.room);
+  const lastRoom = useRef(room);
+  if (room) lastRoom.current = room;
+  return lastRoom.current!;
 }
 
 export function useIsHost(): boolean {
@@ -129,10 +143,4 @@ export function teamName(team: number): string {
 
 export function teamHex(team: number): string {
   return TEAM_COLORS[team].hex;
-}
-
-export function getRoomCodeFromUrl(): string | null {
-  const path = window.location.pathname.replace(/^\//, '').toUpperCase();
-  if (/^[A-Z0-9]{4}$/.test(path)) return path;
-  return null;
 }

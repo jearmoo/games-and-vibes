@@ -23,6 +23,7 @@ pnpm run dev:decrypto     # Run Decrypto server (4090) + client (5176) concurren
 pnpm run dev:interference # Run Interference server (4100) + client (5179) concurrently
 pnpm run bots -- --game yip-yap --room ABCD --count 4   # Fill a room with NPC bots (see packages/bot-engine/README.md)
 pnpm run smoke:interference # Starts its own Interference server on a spare port, plays bots only games in every mode, checks scoring
+pnpm run dev:interference-worker # Run the Cloudflare Worker build of Interference locally (4101, under /interference)
 pnpm run dev:landing      # Run landing page (3000)
 
 # Single test file
@@ -89,7 +90,7 @@ pnpm monorepo for a multi-game party platform. Three layers: shared packages, ga
 - Yip Yap: port 4070, yipyap.jerpi.org
 - Two Rooms and a Boom: port 4080, tworooms.jerpi.org
 - Decrypto: port 4090, decrypto.jerpi.org
-- Interference: port 4100, interference.jerpi.org
+- Interference: port 4100, interference.jerpi.org. Also live at arpitr.com/interference as a Cloudflare Worker (`games/interference/worker`): `pnpm run deploy:interference`. The same room code runs in one Durable Object behind a small Socket.IO stand-in (`socket-hub.ts`), which supports only what server-core uses today. A deploy disconnects players for a moment; they rejoin on their own.
 - Landing: port 3000, games.jerpi.org
 
 ## Code Style

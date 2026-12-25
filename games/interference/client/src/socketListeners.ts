@@ -1,4 +1,4 @@
-import { clearSession, clientLogger, saveSession } from '@games/client-core';
+import { clearSession, clientLogger, homePath, roomPath, saveSession } from '@games/client-core';
 import { InterferencePhase } from '@games/interference-shared';
 import type { InterferencePlayerDTO, JoinedPayload, RejoinedPayload } from '@games/interference-shared';
 import { socket, autoReconnecting, clearAutoReconnecting, reconnectExpired } from './socket';
@@ -15,7 +15,7 @@ function enterRoom({ roomCode, playerId, room }: JoinedPayload) {
   const me = room.players.find((p) => p.id === playerId);
   useGameStore.setState((s) => ({ roomCode, playerId, room, playerName: me?.name ?? s.playerName }));
   persistSession();
-  window.history.replaceState(null, '', `/${roomCode}`);
+  window.history.replaceState(null, '', roomPath(roomCode));
 }
 
 /** Rejoin and mid game join carry the full per player snapshot, so any phase is rebuilt from the payload alone. */
@@ -28,14 +28,14 @@ function signOut(reason: string) {
   socket.disconnect();
   clearSession(SESSION_KEY);
   useGameStore.setState((s) => ({ ...initialState, playerName: s.playerName, kickReason: reason }));
-  window.history.replaceState(null, '', '/');
+  window.history.replaceState(null, '', homePath());
 }
 
 /** Drop the room and land on a working home screen, keeping the connection state and the saved name. */
 function returnHome(message: string) {
   clearSession(SESSION_KEY);
   useGameStore.setState((s) => ({ ...initialState, connected: s.connected, playerName: s.playerName, error: message }));
-  window.history.replaceState(null, '', '/');
+  window.history.replaceState(null, '', homePath());
 }
 
 function patchPlayers(update: (players: InterferencePlayerDTO[]) => InterferencePlayerDTO[]) {

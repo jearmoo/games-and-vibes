@@ -37,6 +37,7 @@ export function registerLobbyHandlers(ctx: SocketContext<InterferenceRoom>): voi
     if (!applied) return;
     io.to(room.code).emit(InterferenceEvent.SettingsUpdated, { settings: room.settings });
     if (teamsChanged) io.to(room.code).emit(InterferenceEvent.TeamUpdated, { players: room.playerDTOs() });
+    broadcastState({ room, io });
   });
 
   socket.on(InterferenceEvent.GameStart, () => {

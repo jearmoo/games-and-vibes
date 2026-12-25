@@ -176,7 +176,7 @@ export const DEFAULT_SETTINGS: DefaultInterferenceSettings = {
   saboteurCount: 0,
   turnsPerPlayer: 2,
   clueTimerSeconds: 0,
-  guessTimerSeconds: 60,
+  guessTimerSeconds: 0,
   showClueAuthors: false,
 };
 
@@ -255,6 +255,26 @@ export interface FinalResult {
   winnerIds: string[];
 }
 
+/** REVIEW (lock in) and ROUND_RESULT (next round) end once at least half of the connected voters agree. */
+export interface StepVote {
+  votes: number;
+  needed: number;
+  /** Whether the viewer has a vote on this step. */
+  canVote: boolean;
+  /** Whether the viewer's vote is in. */
+  voted: boolean;
+}
+
+/** Payload of review:lock and round:next. Casts a vote unless ready is false, which takes it back. */
+export interface StepVotePayload {
+  ready?: boolean;
+}
+
+/** Votes needed to move on: at least half of the connected voters, and never zero. */
+export function stepVotesNeeded(voterCount: number): number {
+  return Math.max(1, Math.ceil(voterCount / 2));
+}
+
 export interface InterferenceGameView {
   phase: Exclude<InterferencePhase, 'LOBBY'>;
   mode: InterferenceMode;
@@ -297,8 +317,10 @@ export interface InterferenceGameView {
   clueCount: number;
   /** REVIEW only: whether the viewer may toggle clues. */
   canToggle: boolean;
-  /** REVIEW only: whether the viewer may lock in. */
+  /** REVIEW only: whether the viewer may vote to lock in. */
   canLockIn: boolean;
+  /** REVIEW and ROUND_RESULT: the vote to move on. null in other phases. */
+  stepVote: StepVote | null;
   /** GUESSING only: whether the viewer may guess. */
   canGuess: boolean;
   /** ROUND_RESULT only, CORRECT or WRONG: whether the viewer may flip the verdict (TOGETHER: anyone, else the host). */
@@ -382,9 +404,9 @@ export interface InterferenceClientToServerEvents {
   'clue:skip': () => void;
   'clue:retract': () => void;
   'review:toggle': (payload: ReviewTogglePayload) => void;
-  'review:lock': () => void;
+  'review:lock': (payload?: StepVotePayload) => void;
   'guess:submit': (payload: GuessSubmitPayload) => void;
-  'round:next': () => void;
+  'round:next': (payload?: StepVotePayload) => void;
   'result:regrade': (payload: ResultRegradePayload) => void;
 }
 

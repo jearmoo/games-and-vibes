@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
-import { fadeInMotion, slideUpMotion } from '@games/client-core';
+import { fadeInMotion, homePath, roomCodeFromUrl, slideUpMotion } from '@games/client-core';
 import { MIN_PLAYERS_TOGETHER } from '@games/interference-shared';
-import { getRoomCodeFromUrl, useGameStore } from '../store';
+import { useGameStore } from '../store';
 
 const PENDING_RESET_MS = 5000;
 
 export default function HomeScreen() {
-  const urlCode = getRoomCodeFromUrl();
+  const urlCode = roomCodeFromUrl();
   const savedName = useGameStore((s) => s.playerName);
   const [name, setName] = useState(savedName);
   const [joinCode, setJoinCode] = useState(urlCode ?? '');
@@ -136,7 +136,7 @@ export default function HomeScreen() {
               onClick={() => {
                 setMode('menu');
                 setJoinCode('');
-                window.history.replaceState(null, '', '/');
+                window.history.replaceState(null, '', homePath());
               }}
               className="w-full py-3 text-gray-500 hover:text-white transition-colors text-sm"
             >
