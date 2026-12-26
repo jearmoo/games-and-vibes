@@ -9,7 +9,6 @@ A multiplayer party game platform — real-time browser games you play with frie
 - **[Odes for Cave Men](games/odes-for-cave-men/)** — Explain big ideas with only small words. Live at [odes.jerpi.org](https://odes.jerpi.org).
 - **[Yip Yap](games/yip-yap/)** — Two secret teams. One betrayal away. Live at [yipyap.jerpi.org](https://yipyap.jerpi.org).
 - **[Decrypto](games/decrypto/)** — Transmit clues and intercept the other team's code. Live at [decrypto.jerpi.org](https://decrypto.jerpi.org).
-- **[Interference](games/interference/)** — Guess the secret word from one word clues, where matching clues cancel out. Live at [interference.jerpi.org](https://interference.jerpi.org).
 
 ## Tech Stack
 
@@ -33,10 +32,10 @@ games/
   odes-for-cave-men/    # Odes for Cave Men (server + client + shared)
   yip-yap/              # Yip Yap (server + client + shared)
   decrypto/             # Decrypto (server + client + shared)
-  interference/         # Interference (server + client + shared)
 
 apps/
-  landing/         # games.jerpi.org hub page
+  landing/                # games.jerpi.org hub page
+  interference-redirect/  # Sends interference.jerpi.org to arpitr.com/interference
 ```
 
 ## Getting Started
@@ -50,7 +49,6 @@ pnpm run dev:charades # Run Charades server + client
 pnpm run dev:cave     # Run Odes for Cave Men server + client
 pnpm run dev:yip-yap  # Run Yip Yap server + client
 pnpm run dev:decrypto # Run Decrypto server + client
-pnpm run dev:interference # Run Interference server + client
 pnpm run dev:landing  # Run landing page
 ```
 

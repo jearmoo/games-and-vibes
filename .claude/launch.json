@@ -2,12 +2,6 @@
   "version": "0.0.1",
   "configurations": [
     {
-      "name": "interference",
-      "runtimeExecutable": "pnpm",
-      "runtimeArgs": ["run", "dev:interference"],
-      "port": 5179
-    },
-    {
       "name": "yip-yap",
       "runtimeExecutable": "pnpm",
       "runtimeArgs": ["run", "dev:yip-yap"],

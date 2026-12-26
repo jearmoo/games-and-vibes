@@ -10,12 +10,10 @@
     "bots": "tsx src/cli.ts",
     "bots:next": "tsx src/step-next.ts",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run",
-    "smoke:interference": "tsx src/smoke/interference-smoke.ts"
+    "test": "vitest run"
   },
   "dependencies": {
     "@games/yip-yap-shared": "workspace:*",
-    "@games/interference-shared": "workspace:*",
     "socket.io-client": "^4.8.0",
     "tsx": "^4.19.0"
   },

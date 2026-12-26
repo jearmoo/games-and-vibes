@@ -215,7 +215,7 @@ sudo systemctl restart games-deploy
 
 Ports and subdomains: see the Deployment section of the root `CLAUDE.md` (bot ports live in `packages/bot-engine/src/game-server-ports.ts`).
 
-Next available: **4100**
+Next available: **4110**
 
 ## Tunnel Info
 

@@ -63,7 +63,7 @@ cd games/adtaboo/e2e && npx playwright test --ui
 cd games/adtaboo/e2e && npx playwright test --headed
 ```
 
-No shared vitest config. The adtaboo, yip-yap, interference and odes servers have their own `vitest.config.ts`; the other packages use `vitest run` defaults. Tests are `*.test.ts` files colocated with source.
+No shared vitest config. The adtaboo, yip-yap and odes servers have their own `vitest.config.ts`; the other packages use `vitest run` defaults. Tests are `*.test.ts` files colocated with source.
 
 ## Unit Testing by Layer
 

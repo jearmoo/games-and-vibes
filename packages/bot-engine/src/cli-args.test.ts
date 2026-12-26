@@ -25,19 +25,10 @@ describe('parseCliArgs', () => {
   });
 
   it('collects repeated --opt pairs', () => {
-    const options = parse([
-      '--game',
-      'interference',
-      '--solo',
-      '--opt',
-      'mode=teams',
-      '--opt=teams=3',
-      '--opt',
-      'note=a=b',
-    ]);
+    const options = parse(['--game', 'yip-yap', '--solo', '--opt', 'mode=teams', '--opt=teams=3', '--opt', 'note=a=b']);
     expect(options.strategyOptions).toEqual({ mode: 'teams', teams: '3', note: 'a=b' });
-    expect(() => parse(['--game', 'interference', '--solo', '--opt', 'novalue'])).toThrow('key=value');
-    expect(() => parse(['--game', 'interference', '--solo', '--opt', '=x'])).toThrow('key=value');
+    expect(() => parse(['--game', 'yip-yap', '--solo', '--opt', 'novalue'])).toThrow('key=value');
+    expect(() => parse(['--game', 'yip-yap', '--solo', '--opt', '=x'])).toThrow('key=value');
   });
 
   it('strips the leading -- that pnpm forwards', () => {
@@ -46,7 +37,7 @@ describe('parseCliArgs', () => {
 
   it('parses a solo run with every flag', () => {
     const options = parse([
-      '--game=interference',
+      '--game=yip-yap',
       '--solo',
       '--count',
       '5',
@@ -63,7 +54,7 @@ describe('parseCliArgs', () => {
       'NPC',
     ]);
     expect(options).toMatchObject({
-      game: 'interference',
+      game: 'yip-yap',
       solo: true,
       roomCode: null,
       count: 5,
@@ -86,18 +77,12 @@ describe('parseCliArgs', () => {
   });
 
   it('parses step mode, its control port and --slow', () => {
-    expect(parse(['--game', 'interference', '--room', 'abcd', '--step'])).toMatchObject({ step: true, controlPort: 0 });
-    expect(parse(['--game', 'interference', '--room', 'abcd', '--step', '--control-port', '4999']).controlPort).toBe(
-      4999,
-    );
-    expect(parse(['--game', 'interference', '--room', 'abcd', '--slow', '2.5']).slow).toBe(2.5);
-    expect(() => parse(['--game', 'interference', '--solo', '--step'])).toThrow(
-      '--step cannot be combined with --solo',
-    );
-    expect(() => parse(['--game', 'interference', '--room', 'abcd', '--control-port', '4999'])).toThrow('needs --step');
-    expect(() => parse(['--game', 'interference', '--room', 'abcd', '--slow', '0'])).toThrow(
-      '--slow must be a positive',
-    );
+    expect(parse(['--game', 'yip-yap', '--room', 'abcd', '--step'])).toMatchObject({ step: true, controlPort: 0 });
+    expect(parse(['--game', 'yip-yap', '--room', 'abcd', '--step', '--control-port', '4999']).controlPort).toBe(4999);
+    expect(parse(['--game', 'yip-yap', '--room', 'abcd', '--slow', '2.5']).slow).toBe(2.5);
+    expect(() => parse(['--game', 'yip-yap', '--solo', '--step'])).toThrow('--step cannot be combined with --solo');
+    expect(() => parse(['--game', 'yip-yap', '--room', 'abcd', '--control-port', '4999'])).toThrow('needs --step');
+    expect(() => parse(['--game', 'yip-yap', '--room', 'abcd', '--slow', '0'])).toThrow('--slow must be a positive');
   });
 
   it('needs --url for a game without a known port', () => {
