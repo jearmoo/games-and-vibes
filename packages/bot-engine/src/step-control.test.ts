@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { NOTHING_PENDING, pickStepSession, releaseLines, statusLine, type StepSession } from './step-control.js';
 import { parseStepNextArgs } from './step-next-args.js';
 
-const session = (roomCode: string): StepSession => ({ game: 'interference', roomCode, port: 5000, pid: 1 });
+const session = (roomCode: string): StepSession => ({ game: 'yip-yap', roomCode, port: 5000, pid: 1 });
 
 describe('pickStepSession', () => {
   it('takes the only session, or the one for --room', () => {
@@ -13,7 +13,7 @@ describe('pickStepSession', () => {
   it('lists the sessions when it cannot choose', () => {
     expect(() => pickStepSession({ sessions: [], roomCode: null })).toThrow('no stepping bots are running');
     expect(() => pickStepSession({ sessions: [session('ABCD'), session('WXYZ')], roomCode: null })).toThrow(
-      /--room CODE:\n {2}interference room ABCD .*\n {2}interference room WXYZ/,
+      /--room CODE:\n {2}yip-yap room ABCD .*\n {2}yip-yap room WXYZ/,
     );
     expect(() => pickStepSession({ sessions: [session('ABCD')], roomCode: 'QQQQ' })).toThrow('no stepping session');
   });

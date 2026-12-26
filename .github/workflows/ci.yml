@@ -95,7 +95,7 @@ jobs:
           - service: decrypto
             dockerfile: games/decrypto/Dockerfile
           - service: interference
-            dockerfile: games/interference/Dockerfile
+            dockerfile: apps/interference-redirect/Dockerfile
           - service: landing
             dockerfile: apps/landing/Dockerfile
     steps:

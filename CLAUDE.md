@@ -20,9 +20,7 @@ pnpm run dev:cave         # Run Odes for Cave Men server (4060) + client (5177) 
 pnpm run dev:yip-yap      # Run Yip Yap server (4070) + client (5178) concurrently
 pnpm run dev:tworooms     # Run Two Rooms and a Boom server (4080) + client (5175) concurrently
 pnpm run dev:decrypto     # Run Decrypto server (4090) + client (5176) concurrently
-pnpm run dev:interference # Run Interference server (4100) + client (5179) concurrently
 pnpm run bots -- --game yip-yap --room ABCD --count 4   # Fill a room with NPC bots (see packages/bot-engine/README.md)
-pnpm run smoke:interference # Starts its own Interference server on a spare port, plays bots only games in every mode, checks scoring
 pnpm run dev:landing      # Run landing page (3000)
 
 # Single test file
@@ -65,11 +63,11 @@ pnpm monorepo for a multi-game party platform. Three layers: shared packages, ga
 - **`yip-yap/`** — Yip Yap: two secret teams, one betrayal away. `YipYapRoom extends BaseRoom<YipYapPlayer>`, hidden-team social deduction.
 - **`two-rooms-and-a-boom/`** — Two Rooms and a Boom: deal secret roles, hide/reveal your card. `TwoRoomsRoom extends BaseRoom<TwoRoomsPlayer>`, role catalog in `shared/src/roles.ts`, no in-app game logic (display only).
 - **`decrypto/`** — Decrypto: two teams transmit clue codes and try to intercept each other. `DecryptoRoom extends BaseRoom<DecryptoPlayer>`, private team keywords, rotating encryptors.
-- **`interference/`** — Interference: one player guesses a secret word from one word clues, and matching clues cancel. Modes: all together (co-op), teams (opponents may submit clues to cancel or mislead), or solo (individual scores, a few clue givers are secret saboteurs each round). `InterferenceRoom extends BaseRoom<InterferencePlayer>`, per-player `game:state` snapshots, protocol in `shared/src/index.ts`.
 
 ### Apps (`apps/`)
 
 - **`landing/`** — games.jerpi.org hub with game cards linking to subdomains
+- **`interference-redirect/`** — Interference moved to https://arpitr.com/interference; this tiny server redirects interference.jerpi.org there
 
 ### Key Patterns
 
@@ -89,7 +87,7 @@ pnpm monorepo for a multi-game party platform. Three layers: shared packages, ga
 - Yip Yap: port 4070, yipyap.jerpi.org
 - Two Rooms and a Boom: port 4080, tworooms.jerpi.org
 - Decrypto: port 4090, decrypto.jerpi.org
-- Interference: port 4100, interference.jerpi.org
+- Interference redirect: port 4100, interference.jerpi.org
 - Landing: port 3000, games.jerpi.org
 
 ## Code Style

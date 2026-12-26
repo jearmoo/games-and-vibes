@@ -2,80 +2,6 @@
 
 NPC players for any game in this repo. Each bot is an ordinary Socket.IO client that joins through the server-core lobby protocol (`room:create`, `room:join`), so servers need no bot special casing. One person can fill a room with bots and test every role from a single browser tab.
 
-## Interference: see every screen from one browser tab
-
-### Step mode: bots move only when you say so
-
-Set up the room as in steps 1 to 3 under [Fill mode](#fill-mode) (timers off, in Teams join your team first), then start the bots with `--step`:
-
-```bash
-pnpm run bots -- --game interference --room ABCD --count 3 --step
-```
-
-Then, from any terminal, every time you want the bots to make their next move:
-
-```bash
-pnpm run bots:next          # every bot does its next action
-pnpm run bots:next -- 1     # only the oldest held action
-```
-
-Bots join and pick teams on their own, then hold everything else. Each held action prints as it comes up, followed by a status line:
-
-```text
-[held] Bot 1: submit clue "big"
-[held] Bot 2: submit clue "quiet"
-[held] Bot 3: submit clue "small"
-[step] 3 held: Bot 1 submit clue "big", Bot 2 submit clue "quiet", Bot 3 submit clue "small". Release with ...
-```
-
-`bots:next` prints what it released (`[released] Bot 1: submit clue "big"`), then what the bots hold next. When nothing is held it prints `nothing pending: the game is waiting on you`. In the bots terminal itself, Enter releases everything and a number then Enter releases that many.
-
-Lock in and next round are held too, with no waiting delay, and labelled `(or lock in yourself in the browser)` when you could do it. Do it in the browser first and the held action is dropped (`[dropped] Bot 1: lock in round 2 ... (no longer needed)`). See [Step mode](#step-mode) for how it works.
-
-Prefer the bots moving on their own, only slower? Add `--slow 3` to a normal run to triple every bot delay.
-
-### Fill mode
-
-Bots in Interference do not try to play well. They only put in input wherever the game waits on someone other than you: clues, opponent skips, guesses and team joins happen within a couple of seconds. Steps you can do yourself (toggling clues, lock in, next round) are left to you. A bot steps in only when you are not in the way (for example you are the guesser), or after a generous wait: 20s in REVIEW whenever you are in the round and can toggle clues, even as an opponent who cannot lock in, and 12s on the result screen.
-
-1. `pnpm run dev:interference`, open http://localhost:5179 and create a room. You are host and first in join order.
-2. In the lobby turn both timers off, so nothing moves on without you.
-3. Pick a mode below, then add bots from a second terminal with the room code and press start.
-
-**Together** (rounds 2):
-
-```bash
-pnpm run bots -- --game interference --room ABCD --count 3
-```
-
-Round 1 you are the guesser: watch the waiting screen during REVIEW, then guess. Round 2 you are a clue giver: submit a clue, see the bots' clues in REVIEW (duplicates arrive pre cancelled), toggle, lock in.
-
-**Teams, 2 teams** (turns per team 2). Join the first team yourself before adding bots, so bots balance around you:
-
-```bash
-pnpm run bots -- --game interference --room ABCD --count 3
-```
-
-Round 1 guesser. Round 2 opponent: the other team guesses, your clue is optional (submit or skip) and you cannot lock in, so a bot does it right away. Round 3 clue giver on the guessing team: your clue is required and lock in is yours.
-
-**Teams, 3 teams** (turns per team 2). Join the first team yourself, then:
-
-```bash
-pnpm run bots -- --game interference --room ABCD --count 5
-```
-
-Round 1 guesser, rounds 2 and 3 opponent (two different guessing teams), round 4 clue giver on the guessing team.
-
-**Solo** (turns each 1, saboteurs Auto). Needs at least 4 players:
-
-```bash
-pnpm run bots -- --game interference --room ABCD --count 4
-```
-
-Clue givers review together as in Together mode (the first bot giver locks in), and every manual cancel or restore shows who made it. As a clue giver hold the role bar to see whether you are honest or a saboteur. Saboteur bots copy the shared clue half the time (so it cancels) and plant a decoy otherwise; bot guessers guess the first surviving clue, or the fixed word `static` when none survived.
-
-Rematch: at GAME_OVER change settings and start again. If you reloaded your tab and the server moved host to a bot, that bot hands host straight back to you (the earliest joined connected human), also in `--step` without waiting for `bots:next`. Bots stay seated and join teams if you switch to Teams. Shorter bot waits: add `--opt reviewDelay=5 --opt resultDelay=3`.
-
 ## Fill a room while you play
 
 1. Start the game as usual, for example `pnpm run dev:yip-yap`.
@@ -133,36 +59,6 @@ The server must already be running. Game servers resolve `@games/server-core` an
 | `--step`         | off                       | fill only: hold every non auto action until `pnpm run bots:next` releases it           |
 | `--control-port` | any free port             | step only: port of the 127.0.0.1 control server                                        |
 | `--slow`         | 1                         | multiply every bot delay by this factor                                                |
-
-## Interference options and smoke
-
-`--opt` keys for Interference. The first six only matter in `--solo`, where the host bot applies them as room settings:
-
-| Option        | Default  | Meaning                                                                                              |
-| ------------- | -------- | ---------------------------------------------------------------------------------------------------- |
-| `mode`        | together | `together`, `teams` or `solo`                                                                        |
-| `teams`       | 2        | team count, 2 to 6                                                                                   |
-| `rounds`      | 2        | rounds (TOGETHER), turns per team (TEAMS) and turns each (SOLO, capped at 5), 1 to 10                |
-| `saboteurs`   | 0        | SOLO saboteurs per round, 0 = Auto (ceil(clue givers / 3)), else 1 to 5                              |
-| `clueTimer`   | 15       | clue timer seconds, 0 = off                                                                          |
-| `guessTimer`  | 10       | guess timer seconds, 0 = off                                                                         |
-| `reviewDelay` | 20       | fill: seconds before a bot locks in while you can toggle or lock in (not used in `--step`)           |
-| `resultDelay` | 12       | fill: seconds before a bot advances the result screen while you are connected (not used in `--step`) |
-
-```bash
-pnpm run bots -- --game interference --solo --fast --count 6 --opt mode=teams --opt teams=3
-pnpm run bots -- --game interference --solo --fast --count 6 --opt mode=solo
-pnpm run smoke:interference
-```
-
-Two different "solo" words: `--solo` is the swarm run mode (a bots only game to the end), `--opt mode=solo` is Interference's Solo game mode. They combine, as in the second line above.
-
-`pnpm run smoke:interference` builds the Interference server and its workspace dependencies, starts it on a free port with temp `ROOMS_PATH` and `METRICS_PATH`, waits for `/api/health`, then runs:
-
-- a scripted scoring check (`src/smoke/interference-scripted-scoring.ts`): hand driven sockets play one TOGETHER round with a correct guess (then flip the verdict to wrong and back, checking the score each time) and a 3 team TEAMS game with a wrong guess, a correct guess and another wrong guess. It asserts REQ-8 scores, duplicate pre cancellation, a toggle, that opponents cannot lock in, and that the guesser socket receives neither the word nor any clue text before lock in. The script reads the word from a clue giver's own view and hands it to the scripted guesser, so the correct guess path needs no server help. Then a 5 player SOLO game (Auto saboteurs, 1 turn each) plays correct, wrong, correct, wrong, and wrong with one saboteur sending no clue (that round ends on a 15 s clue timer). Per round it asserts exactly the dealt saboteurs see `isSaboteur: true`, nobody else receives a role or `saboteurIds` before ROUND_RESULT, the guesser's clues carry only `text` and `cancelled`, CLUING goes to REVIEW with duplicates cancelled, the guesser sees only the clue count there, a saboteur's cancel and restore show their name to givers and never to the guesser, a giver locks in, and the exact SOLO points. A last SOLO game drops a clue giver (the game shrinks, no ghost turn) and then a guesser in GUESSING (the game waits for them, and the 10 s guess timer ends the round as a TIMEOUT where nobody scores). The script waits out the 3 s result hold before every Next, since the server ignores an earlier one.
-- solo bot games for TOGETHER (4 bots), TEAMS with 2 teams (4 bots), TEAMS with 3 teams (6 bots), SOLO (5 bots, 1 turn each) and SOLO (7 bots, 2 turns each), each asserted to reach GAME_OVER. The SOLO games also assert a REVIEW, the saboteur count per round, every round's points against `SOLO_POINTS`, final standings equal to the summed points, equal guessing turns and the winners. Timers are off, so only bots move the game and a bot that stops acting trips the stall check.
-
-It prints a summary table, stops the server, and exits 1 on any failure (keeping the server log). You do not need a server running first.
 
 ## Writing a strategy for a new game
 
@@ -247,12 +143,11 @@ export const quizStrategy: BotStrategy<QuizState> = {
 // src/strategies/index.ts
 export const strategies: Record<string, StrategyFactory> = {
   'yip-yap': withoutOptions(yipYapStrategy),
-  interference: (options) => createInterferenceStrategy(parseInterferenceOptions(options)) as BotStrategy<unknown>,
   quiz: withoutOptions(quizStrategy),
 };
 ```
 
-A factory receives the `--opt key=value` pairs and is called once per run, so every bot of a run shares one strategy instance. Use `withoutOptions` when the strategy takes none. Use `revalidate: true` on actions with long delays that a phase change can make stale (Interference's fill mode lock in and advance).
+A factory receives the `--opt key=value` pairs and is called once per run, so every bot of a run shares one strategy instance. Use `withoutOptions` when the strategy takes none. Use `revalidate: true` on actions with long delays that a phase change can make stale.
 
 If the strategy imports constants or types from a game's shared package, add it to this package's `dependencies` as `"@games/<game>-shared": "workspace:*"` and run `pnpm install`.
 

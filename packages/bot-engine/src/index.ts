@@ -17,12 +17,3 @@ export { runBots, runSolo, type BotSwarm, type RunBotsOptions, type RunSoloOptio
 export { GAME_SERVER_PORTS, defaultServerUrl } from './game-server-ports.js';
 export { strategies } from './strategies/index.js';
 export { yipYapStrategy, type YipYapBotState } from './strategies/yip-yap.js';
-export {
-  DEFAULT_INTERFERENCE_BOT_OPTIONS,
-  INTERFERENCE_CLUE_POOL,
-  INTERFERENCE_OPTION_KEYS,
-  createInterferenceStrategy,
-  parseInterferenceOptions,
-  type InterferenceBotOptions,
-  type InterferenceBotState,
-} from './strategies/interference.js';

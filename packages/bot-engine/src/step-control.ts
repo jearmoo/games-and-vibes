@@ -95,7 +95,7 @@ export function pickStepSession({
 }): StepSession {
   if (sessions.length === 0) {
     throw new Error(
-      'no stepping bots are running. Start them with: pnpm run bots -- --game interference --room ABCD --step',
+      'no stepping bots are running. Start them with: pnpm run bots -- --game yip-yap --room ABCD --step',
     );
   }
   const describe = (s: StepSession) => `  ${s.game} room ${s.roomCode} (pid ${s.pid})`;
