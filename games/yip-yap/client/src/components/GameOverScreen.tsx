@@ -13,6 +13,21 @@ function signed(points: number): string {
 }
 
 function headline(reveal: FullReveal, nameOf: (id: string) => string): { title: string; detail: string } {
+  if (reveal.shortTeam) {
+    const winner = reveal.teamWords[reveal.shortTeam === 1 ? 2 : 1].toUpperCase();
+    const loser = reveal.teamWords[reveal.shortTeam].toUpperCase();
+    return { title: `${winner} team wins`, detail: `${loser} team has too few players left in to clap.` };
+  }
+  if (reveal.wordGuess) {
+    const { clapperId, team, word, right } = reveal.wordGuess;
+    const theirWord = reveal.teamWords[team === 1 ? 2 : 1].toUpperCase();
+    return right
+      ? { title: `${nameOf(clapperId)} named ${theirWord}`, detail: "That was the other team's word." }
+      : {
+          title: `${nameOf(clapperId)} guessed wrong`,
+          detail: `They said ${word.toUpperCase()}. The other team's word was ${theirWord}.`,
+        };
+  }
   const rightClap = reveal.claps.find((c) => c.right);
   if (reveal.outcome === 'all-out' || !rightClap || !reveal.clapperTeam) {
     return { title: 'Everyone clapped wrong', detail: 'Nobody found their team this round.' };
@@ -58,7 +73,8 @@ export default function GameOverScreen() {
   const linesFor = (id: string) => reveal.scoreLines.filter((l) => l.playerId === id);
   const deltaFor = (id: string) => linesFor(id).reduce((sum, l) => sum + l.points, 0);
   const myTeam = reveal.players.find((p) => p.id === myId)?.team;
-  const clapperIds = new Set(reveal.claps.map((c) => c.clapperId));
+  const { wordGuess } = reveal;
+  const clapperIds = new Set([...reveal.claps, ...(wordGuess ? [wordGuess] : [])].map((c) => c.clapperId));
 
   const connected = roster.filter((p) => p.connected);
   const readyNames = connected.filter((p) => readyIds.includes(p.id)).map((p) => p.name);
@@ -128,7 +144,7 @@ export default function GameOverScreen() {
 
       <section className="glass-card rounded-2xl border border-white/10 p-3">
         <div className={`${label} mb-1.5`}>Claps this round</div>
-        {reveal.claps.length === 0 ? (
+        {reveal.claps.length === 0 && !wordGuess ? (
           <div className="text-gray-500 text-sm">No claps.</div>
         ) : (
           <ol className="space-y-1 text-sm text-gray-200">
@@ -138,6 +154,14 @@ export default function GameOverScreen() {
                 <span className={c.right ? 'text-emerald-300' : 'text-red-300'}>{c.right ? 'right' : 'wrong'}</span>
               </li>
             ))}
+            {wordGuess && (
+              <li>
+                {reveal.claps.length + 1}. {nameOf(wordGuess.clapperId)} guessed the word {wordGuess.word}:{' '}
+                <span className={wordGuess.right ? 'text-emerald-300' : 'text-red-300'}>
+                  {wordGuess.right ? 'right' : 'wrong'}
+                </span>
+              </li>
+            )}
           </ol>
         )}
       </section>

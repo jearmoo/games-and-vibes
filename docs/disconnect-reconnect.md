@@ -80,7 +80,7 @@ If the same player rejoins from a new tab or device (same session, or their name
 
 | Phase     | Player Disconnects                                                                          | Player Leaves or Is Kicked                                                  | Host            |
 | --------- | ------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- | --------------- |
-| LOBBY     | Explicit clap size goes back to Auto (head count changed)                                   | Removed; explicit clap size goes back to Auto                               | Auto-reassigned |
+| LOBBY     | Clap size stays the same: it counts everyone in the room                                    | Removed; explicit clap size goes back to Auto                               | Auto-reassigned |
 | ROUND     | Keeps team, word, out status, open clap and guess pick; still counts as an eligible guesser | Soft-removed: stays in this round's reveal, not dealt next round. See below | Auto-reassigned |
 | GAME_OVER | Ready majority is recounted over connected players, so a disconnect can deal the next round | Removed; ready majority recounted                                           | Auto-reassigned |
 
@@ -88,8 +88,10 @@ Round details:
 
 - Every game action is acked (`{ ok: true }` or `{ ok: false, message }`). The client shows a pending state, and on a refusal or a 6 s timeout shows the message and frees the control. While the socket is down or not yet re-seated, controls read "Reconnecting...".
 - The rejoin snapshot (`buildRejoinState`) carries the whole public round: claim size, finished claps, out players, the open clap with its live selection, and the guess with every pick, lock and the timer start. The client replaces all local round state with it. On the result screen it carries the reveal and the ready list.
-- A clapper who leaves or is kicked mid clap: the clap is dropped with no penalty (anyone not out may clap again). A selected player who leaves drops out of the selection. If too few players are left to pick, the clap is dropped.
+- A clapper who leaves or is kicked mid clap: the clap is dropped with no penalty (anyone not out may clap again). A selected player who leaves drops out of the selection. If too few players are left to pick, the clap stays open: the clapper can still guess the other team's word, which ends the round.
 - A guesser who leaves no longer counts toward the guess majority; the majority is recounted at once and can end the guess. Disconnected guessers still count. With nobody left to guess, the guess fails.
+- If wrong claps leave a team too small to clap, the other team wins the round. Only out players count toward this: a leave or a kick never hands over a win.
+- Bad words: the host has New words on the round screen (behind a confirm). It deals new words and teams at once, late joiners included. The dropped round does not count, and wrong clap penalties already paid are refunded.
 - If every dealt in player still seated is out, the round ends with no further points.
 - Server restart: the guess timer resumes with its remaining time, or fails the guess at once if it ran out while the server was down.
 

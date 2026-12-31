@@ -127,6 +127,30 @@ describe('yip yap game handlers', () => {
     });
   });
 
+  it('a host redeal sends everyone a new round', () => {
+    const room = round();
+    expect(act({ as: 'a2', event: YipYapEvent.RedealRound }).ok).toBe(false);
+    const { words } = room;
+    expect(act({ as: 'a1', event: YipYapEvent.RedealRound })).toEqual({ ok: true });
+    expect(room.words).not.toEqual(words);
+    for (const p of room.players.values()) {
+      const [[payload]] = io.getRoomEvent(p.socketId, YipYapEvent.RoundStarted);
+      expect((payload as RoundStartedPayload).public.words).toEqual(room.words);
+    }
+  });
+
+  it('a clapper word guess ends the round for everyone', () => {
+    const room = round();
+    act({ as: 'a1', event: YipYapEvent.Clap });
+    const word = room.teamWords[2];
+    expect(act({ as: 'a1', event: YipYapEvent.ClapperGuessWord, payload: { word } })).toEqual({ ok: true });
+    const [[payload]] = io.getRoomEvent(room.code, YipYapEvent.RoundEnded);
+    expect((payload as RoundEndedPayload).reveal).toMatchObject({
+      outcome: 'word-named',
+      wordGuess: { clapperId: 'a1', word, right: true },
+    });
+  });
+
   describe('start round', () => {
     it('deals from the lobby to every player, roster with inRound and no teams', () => {
       const room = lobby({ ids: ['a1', 'a2', 'a3'] });

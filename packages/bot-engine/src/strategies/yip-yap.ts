@@ -181,12 +181,29 @@ function decideInRound({
       ];
     }
     const candidates = shuffledBy({
-      items: room.players.filter((p) => p.inRound && p.id !== myId && !selectedIds.includes(p.id)),
+      items: room.players.filter(
+        (p) => p.inRound && p.id !== myId && !selectedIds.includes(p.id) && !round.outIds.includes(p.id),
+      ),
       seed: `${myId}:${roundKey}:${clapIndex}`,
       keyOf: (p) => p.id,
     });
+    if (selectedIds.length + candidates.length < needed) {
+      // Too few players left to pick: the only move is naming the other team's word
+      const [word] = shuffledBy({
+        items: round.words.filter((w) => w !== secret.secretWord),
+        seed: `${myId}:${roundKey}:${clapIndex}`,
+        keyOf: (w) => w,
+      });
+      return [
+        {
+          event: YipYapEvent.ClapperGuessWord,
+          payload: { word },
+          key: `guessWord:${roundKey}:${clapIndex}`,
+          label: `guess the word "${word}"`,
+        },
+      ];
+    }
     const next = candidates[0];
-    if (!next) return [];
     return [
       {
         event: YipYapEvent.ToggleTeammate,

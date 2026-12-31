@@ -10,11 +10,13 @@ import {
   type PrivateRoundState,
   type PublicRoundState,
 } from '@games/yip-yap-shared';
-import { useAction, useGameStore, useOnline } from '../store';
+import { useAction, useGameStore, useIsHost, useOnline } from '../store';
 import BottomBar from './BottomBar';
 import LeaveGameButton from './LeaveGameButton';
 
 const WRONG_CLAP_LOSS = Math.abs(YIP_YAP_POINTS.wrongClapClapper);
+const WORD_GUESS_GAIN = YIP_YAP_POINTS.wordGuessRightClapper;
+const WORD_GUESS_LOSS = Math.abs(YIP_YAP_POINTS.wordGuessWrongClapper);
 
 const label = 'text-gray-400 text-[10px] tracking-[0.3em] uppercase';
 const primaryButton =
@@ -55,7 +57,17 @@ export default function RoundScreen() {
       </div>
     );
   }
-  return <Round round={publicRound} secret={privateRound} players={players} roundNumber={roundsPlayed} myId={myId} />;
+  // Keyed by the words, so a redeal starts with the new secret word hidden and no confirm left open
+  return (
+    <Round
+      key={publicRound.words.join()}
+      round={publicRound}
+      secret={privateRound}
+      players={players}
+      roundNumber={roundsPlayed}
+      myId={myId}
+    />
+  );
 }
 
 function Round({
@@ -74,7 +86,10 @@ function Round({
   const online = useOnline();
   const { pending, run } = useAction();
   const [wordShown, setWordShown] = useState(false);
-  const [confirming, setConfirming] = useState<'clap' | 'lockClap' | null>(null);
+  const [confirming, setConfirming] = useState<'clap' | 'lockClap' | 'redeal' | null>(null);
+  /** The word the clapper tapped, waiting on their confirm. Stays on this phone until then. */
+  const [wordToGuess, setWordToGuess] = useState<string | null>(null);
+  const isHost = useIsHost();
 
   const nameOf = (id: string) => players.find((p) => p.id === id)?.name ?? 'Someone';
   const outIds = new Set(round.outIds);
@@ -84,6 +99,8 @@ function Round({
   const amGuesser = !!guessing && !!secret && secret.team === guessing.team && !amOut;
   const needed = round.claimSize - 1;
   const inRound = players.filter((p) => p.inRound);
+  const canPickTeam = inRound.filter((p) => p.id !== myId && !outIds.has(p.id)).length >= needed;
+  const canTapWord = amGuesser || amClapper;
   const busy = !online || pending !== null;
 
   // The clapper picks from the table: bring it into view wherever they had scrolled to
@@ -95,13 +112,26 @@ function Round({
   // A clap or guess that opens under an open confirm makes it moot
   useEffect(() => {
     if (clap || guessing) setConfirming((c) => (c === 'clap' ? null : c));
-    if (!clap) setConfirming((c) => (c === 'lockClap' ? null : c));
+    if (!clap) {
+      setConfirming((c) => (c === 'lockClap' ? null : c));
+      setWordToGuess(null);
+    }
   }, [clap, guessing]);
 
   const myPick = guessing?.picks[myId];
 
-  const pickWord = (word: string) => {
-    if (!amGuesser || busy) return;
+  const tapWord = (word: string) => {
+    if (busy) return;
+    if (amClapper) {
+      // The tile looks like any other, so nobody looking over reads the word off it
+      if (word === secret?.secretWord) {
+        useGameStore.setState({ error: "That is your own word. Pick the other team's." });
+        return;
+      }
+      setWordToGuess(word);
+      return;
+    }
+    if (!amGuesser) return;
     if (myPick?.word === word && !myPick.locked) return;
     void run({ key: 'pick', event: YipYapEvent.PickWord, payload: { word } });
   };
@@ -120,7 +150,25 @@ function Round({
 
   const wordGrid = (
     <section>
-      <div className={`${label} mb-2`}>{amGuesser ? 'Tap the word you think they have' : 'The 18 words'}</div>
+      <div className="mb-2 flex items-center justify-between gap-3">
+        <div className={`${label}`}>
+          {amClapper
+            ? "Or tap the other team's word to guess it"
+            : amGuesser
+              ? 'Tap the word you think they have'
+              : 'The 18 words'}
+        </div>
+        {isHost && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => setConfirming('redeal')}
+            className="min-h-11 shrink-0 text-gray-500 hover:text-white text-xs tracking-wider transition-colors px-3 border border-white/5 rounded-lg disabled:opacity-50"
+          >
+            New words
+          </button>
+        )}
+      </div>
       <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
         {round.words.map((word) => {
           const isMine = wordShown && word === secret?.secretWord;
@@ -137,11 +185,11 @@ function Round({
             <button
               key={word}
               type="button"
-              disabled={!amGuesser || busy}
-              onClick={() => pickWord(word)}
+              disabled={!canTapWord || busy}
+              onClick={() => tapWord(word)}
               aria-pressed={amGuesser ? isMyPick : undefined}
               className={`min-h-12 px-1.5 py-2 rounded-xl border text-center font-medium break-words transition-all disabled:cursor-default ${longWord ? 'text-xs' : 'text-sm'} ${tone} ${
-                amGuesser ? 'active:scale-[0.97]' : ''
+                canTapWord ? 'active:scale-[0.97]' : ''
               }`}
             >
               {word}
@@ -179,7 +227,7 @@ function Round({
           const isMe = p.id === myId;
           const selected = clap?.selectedIds.includes(p.id) ?? false;
           const isClapper = clap?.clapperId === p.id || guessing?.clapperId === p.id;
-          const selectable = amClapper && !isMe;
+          const selectable = amClapper && !isMe && !outIds.has(p.id);
           return (
             <button
               key={p.id}
@@ -260,6 +308,7 @@ function Round({
           nameOf={nameOf}
           amOut={amOut}
           amClapper={amClapper}
+          canPickTeam={canPickTeam}
           amGuesser={amGuesser}
           online={online}
           pending={pending}
@@ -272,7 +321,7 @@ function Round({
       {confirming === 'clap' && (
         <ConfirmModal
           title="You clapped?"
-          message={`Next you pick ${teammates(needed)} you think share your word. If anyone you pick is on the other team, you lose ${WRONG_CLAP_LOSS} points and are out for the rest of the round. This cannot be undone.`}
+          message={`Next you either pick ${teammates(needed)} you think share your word, or guess the other team's word. A wrong pick costs ${WRONG_CLAP_LOSS} points and puts you out, which can hand the other team the round. A word guess ends the round, right or wrong. This cannot be undone.`}
           confirmLabel="I clapped"
           onConfirm={() => {
             setConfirming(null);
@@ -281,10 +330,35 @@ function Round({
           onCancel={() => setConfirming(null)}
         />
       )}
+      {wordToGuess && amClapper && (
+        <ConfirmModal
+          title={`Guess ${wordToGuess}?`}
+          message={`This ends the round, right or wrong. If it is the other team's word you gain ${WORD_GUESS_GAIN} points. If not, you lose ${WORD_GUESS_LOSS}.`}
+          confirmLabel="Guess"
+          onConfirm={() => {
+            setWordToGuess(null);
+            void run({ key: 'guessWord', event: YipYapEvent.ClapperGuessWord, payload: { word: wordToGuess } });
+          }}
+          onCancel={() => setWordToGuess(null)}
+        />
+      )}
+      {confirming === 'redeal' && (
+        <ConfirmModal
+          destructive
+          title="Get new words?"
+          message="Everyone gets new words and new teams. This round does not count, and anyone who lost points for a wrong clap gets them back."
+          confirmLabel="New words"
+          onConfirm={() => {
+            setConfirming(null);
+            void run({ key: 'redeal', event: YipYapEvent.RedealRound });
+          }}
+          onCancel={() => setConfirming(null)}
+        />
+      )}
       {confirming === 'lockClap' && clap && (
         <ConfirmModal
           title={`Lock in ${listNames(clap.selectedIds.map(nameOf))}?`}
-          message={`If they all share your word, the other team gets one chance to name it. If not, you lose ${WRONG_CLAP_LOSS} points and are out for the round.`}
+          message={`If they all share your word, the other team gets one chance to name it. If not, you lose ${WRONG_CLAP_LOSS} points and are out, which can hand the other team the round.`}
           confirmLabel="Lock in"
           onConfirm={() => {
             setConfirming(null);
@@ -304,6 +378,7 @@ function ActionBar({
   nameOf,
   amOut,
   amClapper,
+  canPickTeam,
   amGuesser,
   online,
   pending,
@@ -317,6 +392,7 @@ function ActionBar({
   nameOf: (id: string) => string;
   amOut: boolean;
   amClapper: boolean;
+  canPickTeam: boolean;
   amGuesser: boolean;
   online: boolean;
   pending: string | null;
@@ -392,6 +468,9 @@ function ActionBar({
 
   if (clap) {
     const picked = clap.selectedIds.map(nameOf);
+    if (amClapper && !canPickTeam) {
+      return status("Too few players are left to pick. Tap the other team's word to guess it.");
+    }
     if (amClapper) {
       const ready = clap.selectedIds.length === needed;
       return (
@@ -399,7 +478,7 @@ function ActionBar({
           {status(
             ready
               ? `Picked ${listNames(picked)}. Lock in when sure.`
-              : `Pick ${teammates(needed)} from the table (${clap.selectedIds.length} of ${needed})`,
+              : `Pick ${teammates(needed)} (${clap.selectedIds.length} of ${needed}), or tap the other team's word`,
           )}
           <button
             type="button"
@@ -418,7 +497,7 @@ function ActionBar({
         {status(
           picked.length > 0
             ? `Picking: ${listNames(picked)} (${picked.length} of ${needed})`
-            : `Picking ${teammates(needed)}...`,
+            : `Picking ${teammates(needed)}, or guessing the other team's word...`,
           'text-gray-300',
         )}
       </div>
@@ -431,7 +510,7 @@ function ActionBar({
     return (
       <div className="space-y-1">
         {lastWrong && status(lastWrong, 'text-red-300')}
-        {status('You are out this round. Others can still pick you.', 'text-gray-300')}
+        {status('You are out this round. Nobody can pick you.', 'text-gray-300')}
       </div>
     );
   }

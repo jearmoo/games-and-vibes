@@ -30,6 +30,11 @@ export const YIP_YAP_POINTS = {
   wrongClapClapper: -2,
   wrongClapDecoy: 1, // each opposing player the clapper picked by mistake, paid at round end so it never leaks teams mid round
   wrongClapOpponent: 0, // each opposing player, per wrong clap, paid at round end so it never leaks teams mid round
+  /** The clapper named the other team's word instead of picking teammates. Right or wrong, the round ends. */
+  wordGuessRightClapper: 2,
+  wordGuessWrongClapper: -2,
+  /** Wrong claps left one team too small to clap, so the other team wins the round. */
+  teamShortWinner: 1, // each member of the winning team
 } as const;
 
 export type PointSource = keyof typeof YIP_YAP_POINTS;
@@ -67,6 +72,14 @@ export function effectiveClaimSize({
   return { value, auto: !explicit };
 }
 
+/**
+ * Whether wrong claps have left a team unable to make a clap. A team dealt fewer than a full claim (2 or 3 players)
+ * only loses once all of it is out. Players who leave do not count as out, so a leave or kick never hands over a win.
+ */
+export function isTeamShort({ dealt, out, claimSize }: { dealt: number; out: number; claimSize: number }): boolean {
+  return dealt - out < Math.min(claimSize, dealt);
+}
+
 /** Guess lock ins needed on one word: more than half of the eligible guessers. */
 export function guessMajority(eligibleCount: number): number {
   return Math.floor(eligibleCount / 2) + 1;
@@ -94,7 +107,7 @@ export interface YipYapSettings extends RoomSettings {
   timerSeconds: number;
   /** Explicit claim size chosen by the host, or null for Auto. */
   claimSize: number | null;
-  /** Connected head count when the host chose claimSize. A different count means Auto again. */
+  /** Players in the room, online or not, when the host chose claimSize. A different count means Auto again. */
   claimSizeHeadCount: number | null;
 }
 
@@ -103,6 +116,15 @@ export interface ClapRecord {
   clapperId: string;
   /** The teammates the clapper locked in. */
   selectedIds: string[];
+  right: boolean;
+}
+
+/** A clapper's try at the other team's word, made instead of picking teammates. It ends the round. */
+export interface ClapperWordGuess {
+  clapperId: string;
+  /** Kept here because the clapper can leave the result screen, which drops them from the player list. */
+  team: TeamId;
+  word: string;
   right: boolean;
 }
 
@@ -155,6 +177,9 @@ export interface PrivateRoundState {
 export type RoundOutcome =
   | 'word-kept' // right clap, the other team failed to name the word (wrong word or time ran out)
   | 'word-stolen' // right clap, the other team named the word
+  | 'word-named' // a clapper named the other team's word
+  | 'word-missed' // a clapper tried to name the other team's word and was wrong
+  | 'team-short' // wrong claps left one team too small to clap: the other team wins
   | 'all-out'; // every dealt in player clapped wrong
 
 export interface ScoreLine {
@@ -166,12 +191,16 @@ export interface ScoreLine {
 
 export interface FullReveal {
   outcome: RoundOutcome;
-  /** The team that clapped right (unset when everyone was out). */
+  /** The team that clapped right (unset when nobody picked their teammates right). */
   clapperTeam: TeamId | null;
   /** The word the guessing team locked in, or null if time ran out or nobody guessed. */
   guessedWord: string | null;
   teamWords: Record<TeamId, string>;
   claps: ClapRecord[];
+  /** Set when a clapper ended the round by naming a word. */
+  wordGuess: ClapperWordGuess | null;
+  /** The team that lost because wrong claps left it too small to clap. */
+  shortTeam: TeamId | null;
   players: { id: string; name: string; team: TeamId; points: number }[];
   /** Every point change this round, wrong clap penalties included. */
   scoreLines: ScoreLine[];
@@ -199,6 +228,10 @@ export interface RoundFacts {
     /** Guessing players whose locked pick was the clapper team's word when the guess ended. */
     lockedRightIds: string[];
   } | null;
+  /** Set when a clapper ended the round by naming a word. */
+  wordGuess?: ClapperWordGuess | null;
+  /** Set when wrong claps left this team too small to clap. */
+  shortTeam?: TeamId | null;
 }
 
 /**
@@ -226,6 +259,21 @@ export function scoreRound(facts: RoundFacts): ScoreLine[] {
       if (p.team !== clapperTeam)
         add({ playerId: p.id, source: 'wrongClapOpponent', reason: 'An opponent clapped wrong' });
     }
+  }
+
+  if (facts.shortTeam) {
+    for (const p of facts.players) {
+      if (p.team !== facts.shortTeam)
+        add({ playerId: p.id, source: 'teamShortWinner', reason: 'The other team ran out of players' });
+    }
+    return lines;
+  }
+
+  if (facts.wordGuess) {
+    const { clapperId, right } = facts.wordGuess;
+    if (right) add({ playerId: clapperId, source: 'wordGuessRightClapper', reason: "Named the other team's word" });
+    else add({ playerId: clapperId, source: 'wordGuessWrongClapper', reason: "Missed the other team's word" });
+    return lines;
   }
 
   const rightClap = facts.claps.find((c) => c.right);
@@ -264,12 +312,16 @@ export type ActionAck = (result: ActionResult) => void;
 export const YipYapEvent = {
   /** Any player deals the first round from the lobby. */
   StartRound: 'yip-yap:startRound',
+  /** Host only: swap a round with bad words for a fresh deal. Nothing in the old one counts. */
+  RedealRound: 'yip-yap:redealRound',
   /** A player who is not out claims the clap. First request wins. */
   Clap: 'yip-yap:clap',
   /** The clapper toggles one player in or out of their pick. */
   ToggleTeammate: 'yip-yap:toggleTeammate',
   /** The clapper locks in their pick; the server judges it. */
   LockClap: 'yip-yap:lockClap',
+  /** The clapper names the other team's word instead of picking teammates. Right or wrong, the round ends. */
+  ClapperGuessWord: 'yip-yap:clapperGuessWord',
   /** A guessing player picks a word (clears their lock). */
   PickWord: 'yip-yap:pickWord',
   /** A guessing player locks in their current pick. */
@@ -299,6 +351,10 @@ export interface ToggleTeammatePayload {
 }
 
 export interface PickWordPayload {
+  word: string;
+}
+
+export interface ClapperGuessWordPayload {
   word: string;
 }
 
@@ -350,9 +406,11 @@ export interface YipYapRejoinGame {
 
 export interface YipYapClientToServerEvents {
   [YipYapEvent.StartRound]: (payload: EmptyPayload, ack?: ActionAck) => void;
+  [YipYapEvent.RedealRound]: (payload: EmptyPayload, ack?: ActionAck) => void;
   [YipYapEvent.Clap]: (payload: EmptyPayload, ack?: ActionAck) => void;
   [YipYapEvent.ToggleTeammate]: (payload: ToggleTeammatePayload, ack?: ActionAck) => void;
   [YipYapEvent.LockClap]: (payload: EmptyPayload, ack?: ActionAck) => void;
+  [YipYapEvent.ClapperGuessWord]: (payload: ClapperGuessWordPayload, ack?: ActionAck) => void;
   [YipYapEvent.PickWord]: (payload: PickWordPayload, ack?: ActionAck) => void;
   [YipYapEvent.LockGuess]: (payload: EmptyPayload, ack?: ActionAck) => void;
   [YipYapEvent.SetReady]: (payload: SetReadyPayload, ack?: ActionAck) => void;

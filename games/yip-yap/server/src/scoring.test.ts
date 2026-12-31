@@ -117,6 +117,35 @@ describe('scoreRound', () => {
     ).toEqual([]);
   });
 
+  it('a word guess pays or charges only the clapper, on top of earlier wrong claps', () => {
+    const claps = [{ clapperId: 'b1', selectedIds: ['a2'], right: false }];
+    const score = (right: boolean) =>
+      totals(scoreRound({ players, claps, guess: null, wordGuess: { clapperId: 'a1', team: 1, word: 'x', right } }));
+    const others = { a2: P.wrongClapDecoy + P.wrongClapOpponent, a3: P.wrongClapOpponent, b2: 0, b3: 0 };
+    expect(score(true)).toEqual({
+      ...others,
+      a1: P.wordGuessRightClapper + P.wrongClapOpponent,
+      b1: P.wrongClapClapper,
+    });
+    expect(score(false)).toEqual({
+      ...others,
+      a1: P.wordGuessWrongClapper + P.wrongClapOpponent,
+      b1: P.wrongClapClapper,
+    });
+  });
+
+  it('a short team pays every member of the other team', () => {
+    const claps = [{ clapperId: 'a1', selectedIds: ['b1'], right: false }];
+    expect(totals(scoreRound({ players, claps, guess: null, shortTeam: 1 }))).toEqual({
+      a1: P.wrongClapClapper,
+      a2: 0,
+      a3: 0,
+      b1: P.teamShortWinner + P.wrongClapDecoy + P.wrongClapOpponent,
+      b2: P.teamShortWinner + P.wrongClapOpponent,
+      b3: P.teamShortWinner + P.wrongClapOpponent,
+    });
+  });
+
   it('leaves out zero point lines and gives every line a reason', () => {
     const lines = scoreRound({
       players,
@@ -146,6 +175,9 @@ describe('scoreRound', () => {
         'wrongClapClapper',
         'wrongClapDecoy',
         'wrongClapOpponent',
+        'wordGuessRightClapper',
+        'wordGuessWrongClapper',
+        'teamShortWinner',
       ].sort(),
     );
   });

@@ -39,9 +39,9 @@ export default function LobbyScreen() {
 
   const connectedCount = players.filter((p) => p.connected).length;
   const canStart = connectedCount >= 2;
-  const claim = settings ? effectiveClaimSize({ settings, playerCount: connectedCount }) : null;
+  const claim = settings ? effectiveClaimSize({ settings, playerCount: players.length }) : null;
   const claimOptions = Array.from(
-    { length: maxClaimSize(connectedCount) - MIN_CLAIM_SIZE + 1 },
+    { length: maxClaimSize(players.length) - MIN_CLAIM_SIZE + 1 },
     (_, i) => MIN_CLAIM_SIZE + i,
   );
   const updateSettings = (payload: { timerSeconds?: number; claimSize?: number | null }) =>
@@ -233,11 +233,20 @@ function HowItWorks({ claimSize }: { claimSize: number }) {
         </li>
         <li>
           Wrong: you lose {loss} points and are out for the round.
-          {decoyGain > 0 && ` Each opponent you picked gains ${decoyGain} when the round ends.`} Play goes on.
+          {decoyGain > 0 && ` Each opponent you picked gains ${decoyGain} when the round ends.`}{' '}
+        </li>
+        <li>
+          Play goes on unless wrong claps leave a team with too few players to clap. Then the other team wins the round
+          and each of them gains {YIP_YAP_POINTS.teamShortWinner}.
         </li>
         <li>
           Right: the other team gets one shot to name your word. Most of them must lock in the same word before the
           timer runs out.
+        </li>
+        <li>
+          Or, after you clap, guess the other team&apos;s word instead. Right: you gain{' '}
+          {YIP_YAP_POINTS.wordGuessRightClapper} points. Wrong: you lose{' '}
+          {Math.abs(YIP_YAP_POINTS.wordGuessWrongClapper)}. Either way the round ends.
         </li>
         <li>Points show at the end of the round. Most points wins.</li>
       </ol>

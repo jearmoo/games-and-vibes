@@ -5,6 +5,7 @@ import {
   YipYapEvent,
   YipYapPhase,
   type ActionResult,
+  type ClapperGuessWordPayload,
   type PickWordPayload,
   type SetReadyPayload,
   type ToggleTeammatePayload,
@@ -75,7 +76,7 @@ function startRoundAndBroadcast({ room, io, metrics }: { room: YipYapRoom; io: S
 }
 
 /**
- * Roster changed (join, leave, kick, disconnect): reset an explicit claim size whose head count no longer matches,
+ * Roster changed (join, leave, kick, disconnect): reset an explicit claim size once a join or leave changes the head count,
  * apply the change to an open round, and deal the next round if the ready majority is now reached.
  */
 export function handleRosterChange({
@@ -155,6 +156,15 @@ export function registerGameHandlers(ctx: SocketContext<YipYapRoom>) {
     },
   });
 
+  onAction({
+    event: YipYapEvent.RedealRound,
+    run: ({ room, playerId }) => {
+      const result = room.voidRoundForRedeal({ playerId });
+      if (result.ok) startRoundAndBroadcast({ room, io, metrics });
+      return result;
+    },
+  });
+
   onRoundAction({ event: YipYapEvent.Clap, act: ({ room, playerId }) => room.clapFor({ playerId }) });
 
   onRoundAction<ToggleTeammatePayload>({
@@ -163,6 +173,11 @@ export function registerGameHandlers(ctx: SocketContext<YipYapRoom>) {
   });
 
   onRoundAction({ event: YipYapEvent.LockClap, act: ({ room, playerId }) => room.lockClap({ playerId }) });
+
+  onRoundAction<ClapperGuessWordPayload>({
+    event: YipYapEvent.ClapperGuessWord,
+    act: ({ room, playerId, payload }) => room.clapperGuessWord({ playerId, word: payload.word }),
+  });
 
   onRoundAction<PickWordPayload>({
     event: YipYapEvent.PickWord,

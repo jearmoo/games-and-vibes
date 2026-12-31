@@ -103,6 +103,21 @@ describe('yipYapStrategy', () => {
     expect(decide({ state: someoneElse, id: 'a2' })).toEqual([]);
   });
 
+  it('as the clapper never picks a player who is out', () => {
+    const round = publicRound({ outIds: ['a2', 'b1'], clap: { clapperId: 'a1', selectedIds: [] } });
+    const [toggle] = decide({ state: dealt({ id: 'a1', round }), id: 'a1' });
+    expect(toggle).toMatchObject({ event: YipYapEvent.ToggleTeammate, payload: { playerId: 'b2' } });
+  });
+
+  it('as the clapper guesses a word that is not its own when too few players are left to pick', () => {
+    const round = publicRound({ outIds: ['a2', 'b1', 'b2'], clap: { clapperId: 'a1', selectedIds: [] } });
+    const [guess] = decide({ state: dealt({ id: 'a1', round }), id: 'a1' });
+    expect(guess.event).toBe(YipYapEvent.ClapperGuessWord);
+    const { word } = guess.payload as { word: string };
+    expect(WORDS).toContain(word);
+    expect(word).not.toBe('word0');
+  });
+
   it('as the clapper picks a teammate it has not picked, then locks in', () => {
     const picking = dealt({ id: 'a1', round: publicRound({ clap: { clapperId: 'a1', selectedIds: [] } }) });
     const [toggle] = decide({ state: picking, id: 'a1' });
