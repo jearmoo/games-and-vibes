@@ -6,6 +6,7 @@ import {
   MIN_CLAIM_SIZE,
   effectiveClaimSize,
   guessMajority,
+  isTeamShort,
   maxClaimSize,
   readyMajority,
   scoreRound,
@@ -16,6 +17,7 @@ import {
   type YipYapRoomDTO,
   type YipYapSettings,
   type ClapRecord,
+  type ClapperWordGuess,
   type FullReveal,
   type GuessPick,
   type OpenClap,
@@ -57,6 +59,8 @@ interface PersistedYipYapRoom extends PersistedSeatRules {
   claps?: ClapRecord[];
   clap?: OpenClap | null;
   guessing?: StoredGuessing | null;
+  wordGuess?: ClapperWordGuess | null;
+  shortTeam?: TeamId | null;
   outcome?: RoundOutcome | null;
   guessedWord?: string | null;
   scoreLines?: ScoreLine[];
@@ -81,6 +85,10 @@ export class YipYapRoom extends BaseRoom<YipYapPlayer> {
   claps: ClapRecord[] = [];
   clap: OpenClap | null = null;
   guessing: StoredGuessing | null = null;
+  /** Set when a clapper ended the round by naming a word. */
+  wordGuess: ClapperWordGuess | null = null;
+  /** Set when wrong claps left this team too small to clap: the other team won. */
+  shortTeam: TeamId | null = null;
   outcome: RoundOutcome | null = null;
   guessedWord: string | null = null;
   scoreLines: ScoreLine[] = [];
@@ -193,6 +201,8 @@ export class YipYapRoom extends BaseRoom<YipYapPlayer> {
       claps: this.claps,
       clap: this.clap,
       guessing: this.guessing,
+      wordGuess: this.wordGuess,
+      shortTeam: this.shortTeam,
       outcome: this.outcome,
       guessedWord: this.guessedWord,
       scoreLines: this.scoreLines,
@@ -214,6 +224,8 @@ export class YipYapRoom extends BaseRoom<YipYapPlayer> {
     this.claps = [];
     this.clap = null;
     this.guessing = null;
+    this.wordGuess = null;
+    this.shortTeam = null;
     this.outcome = null;
     this.guessedWord = null;
     this.scoreLines = [];
@@ -329,9 +341,11 @@ export class YipYapRoom extends BaseRoom<YipYapPlayer> {
     return this.players.get(playerId)?.name ?? 'Someone';
   }
 
-  /** Players a clapper may pick: dealt in, seated, not the clapper. Out players can still be picked. */
+  /** Players a clapper may pick: dealt in, seated, not out, not the clapper. */
   private pickableFor(clapperId: string): YipYapPlayer[] {
-    return Array.from(this.players.values()).filter((p) => p.team && !p.removed && p.id !== clapperId);
+    return Array.from(this.players.values()).filter(
+      (p) => p.team && !p.removed && p.id !== clapperId && !this.isOut(p.id),
+    );
   }
 
   clapFor({ playerId }: { playerId: string }): ActionResult {
@@ -340,7 +354,6 @@ export class YipYapRoom extends BaseRoom<YipYapPlayer> {
     if (this.isOut(playerId)) return fail('You are out this round.');
     if (this.clap) return fail(`${this.nameOf(this.clap.clapperId)} already clapped.`);
     if (this.guessing) return fail('A clap was right. The other team is guessing.');
-    if (this.pickableFor(playerId).length < this.roundClaimSize - 1) return fail('Not enough players left to pick.');
     this.clap = { clapperId: playerId, selectedIds: [] };
     this.touch();
     return ok;
@@ -358,6 +371,9 @@ export class YipYapRoom extends BaseRoom<YipYapPlayer> {
     const found = this.openClapOf(playerId);
     if ('message' in found) return fail(found.message);
     const { clap } = found;
+    if (typeof targetId === 'string' && this.isOut(targetId)) {
+      return fail(`${this.nameOf(targetId)} is out this round.`);
+    }
     if (!this.pickableFor(playerId).some((p) => p.id === targetId)) return fail('Pick a player in this round.');
     const id = targetId as string;
     if (clap.selectedIds.includes(id)) {
@@ -388,7 +404,8 @@ export class YipYapRoom extends BaseRoom<YipYapPlayer> {
     if (!right) {
       // Public at once: everyone saw the clap fail
       clapper.points += YIP_YAP_POINTS.wrongClapClapper;
-      this.endIfAllOut();
+      this.endIfTeamShort(clapper.team!);
+      if (this.phase === YipYapPhase.ROUND) this.endIfAllOut();
       return ok;
     }
     const guessingTeam: TeamId = clapper.team === 1 ? 2 : 1;
@@ -401,6 +418,19 @@ export class YipYapRoom extends BaseRoom<YipYapPlayer> {
       picks: {},
     };
     this.resolveGuessIfDecided();
+    return ok;
+  }
+
+  /** The clapper names the other team's word instead of picking teammates. Right or wrong, the round ends. */
+  clapperGuessWord({ playerId, word }: { playerId: string; word: unknown }): ActionResult {
+    const found = this.openClapOf(playerId);
+    if ('message' in found) return fail(found.message);
+    if (typeof word !== 'string' || !this.words.includes(word)) return fail('Pick a word from the list.');
+    const team = this.players.get(playerId)!.team!;
+    if (word === this.teamWords[team]) return fail("That is your own word. Pick the other team's.");
+    const right = word === this.teamWords[team === 1 ? 2 : 1];
+    this.wordGuess = { clapperId: playerId, team, word, right };
+    this.endRound({ outcome: right ? 'word-named' : 'word-missed', guess: null });
     return ok;
   }
 
@@ -502,10 +532,43 @@ export class YipYapRoom extends BaseRoom<YipYapPlayer> {
     this.endRound({ outcome: stolen ? 'word-stolen' : 'word-kept', guess: { stolen, lockedRightIds } });
   }
 
+  /** Wrong claps can leave a team without enough players for a clap: the other team wins the round. */
+  private endIfTeamShort(team: TeamId): void {
+    const dealt = this.teamMembers(team);
+    const out = dealt.filter((p) => this.isOut(p.id)).length;
+    if (!isTeamShort({ dealt: dealt.length, out, claimSize: this.roundClaimSize })) return;
+    this.shortTeam = team;
+    this.endRound({ outcome: 'team-short', guess: null });
+  }
+
+  /** Anyone still in can clap and name the other team's word, so the round only runs dry once everyone is out. */
   private endIfAllOut(): void {
     const seated = Array.from(this.players.values()).filter((p) => p.team && !p.removed);
     if (seated.some((p) => !this.isOut(p.id))) return;
     this.endRound({ outcome: 'all-out', guess: null });
+  }
+
+  /** Gives back the wrong clap penalties already paid this round, for a round that will not count. */
+  private refundWrongClaps(): void {
+    for (const clap of this.claps) {
+      const clapper = this.players.get(clap.clapperId);
+      if (!clap.right && clapper) clapper.points -= YIP_YAP_POINTS.wrongClapClapper;
+    }
+  }
+
+  /**
+   * Host only: drops a round whose words are bad so the caller can deal a new one with startRound. The dropped round
+   * does not count: wrong clap penalties are refunded and the new deal keeps its round number.
+   */
+  voidRoundForRedeal({ playerId }: { playerId: string }): ActionResult {
+    if (playerId !== this.hostId) return fail('Only the host can get new words.');
+    if (this.phase !== YipYapPhase.ROUND) return fail('There is no round to replace.');
+    const canStart = this.canStartRound();
+    if (!canStart.ok) return canStart;
+    this.refundWrongClaps();
+    this.claps = [];
+    this.roundsPlayed -= 1;
+    return ok;
   }
 
   private endRound({
@@ -516,7 +579,13 @@ export class YipYapRoom extends BaseRoom<YipYapPlayer> {
     guess: { stolen: boolean; lockedRightIds: string[] } | null;
   }): void {
     const dealt = Array.from(this.players.values()).filter((p): p is YipYapPlayer & { team: TeamId } => !!p.team);
-    this.scoreLines = scoreRound({ players: dealt.map((p) => ({ id: p.id, team: p.team })), claps: this.claps, guess });
+    this.scoreLines = scoreRound({
+      players: dealt.map((p) => ({ id: p.id, team: p.team })),
+      claps: this.claps,
+      guess,
+      wordGuess: this.wordGuess,
+      shortTeam: this.shortTeam,
+    });
     for (const line of this.scoreLines) {
       // Wrong clap penalties were paid when the clap failed
       if (line.source === 'wrongClapClapper') continue;
@@ -544,7 +613,7 @@ export class YipYapRoom extends BaseRoom<YipYapPlayer> {
     if (clap) {
       const clapper = this.players.get(clap.clapperId);
       const pickable = new Set(this.pickableFor(clap.clapperId).map((p) => p.id));
-      if (!clapper || clapper.removed || pickable.size < this.roundClaimSize - 1) {
+      if (!clapper || clapper.removed) {
         this.clap = null;
       } else {
         clap.selectedIds = clap.selectedIds.filter((id) => pickable.has(id));
@@ -655,6 +724,8 @@ export class YipYapRoom extends BaseRoom<YipYapPlayer> {
       guessedWord: this.guessedWord,
       teamWords: { ...this.teamWords },
       claps: this.claps.map((c) => ({ ...c, selectedIds: [...c.selectedIds] })),
+      wordGuess: this.wordGuess ? { ...this.wordGuess } : null,
+      shortTeam: this.shortTeam,
       players: Array.from(this.players.values())
         .filter((p): p is YipYapPlayer & { team: TeamId } => !!p.team)
         .map((p) => ({ id: p.id, name: p.name, team: p.team, points: p.points })),
@@ -695,6 +766,8 @@ export class YipYapRoom extends BaseRoom<YipYapPlayer> {
     room.claps = d.claps ?? [];
     room.clap = d.clap ?? null;
     room.guessing = d.guessing ?? null;
+    room.wordGuess = d.wordGuess ?? null;
+    room.shortTeam = d.shortTeam ?? null;
     room.outcome = d.outcome ?? null;
     room.guessedWord = d.guessedWord ?? null;
     room.scoreLines = d.scoreLines ?? [];

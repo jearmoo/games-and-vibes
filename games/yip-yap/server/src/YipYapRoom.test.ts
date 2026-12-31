@@ -220,29 +220,137 @@ describe('YipYapRoom', () => {
     });
 
     it('never says which pick was wrong in the public state', () => {
-      const room = makeRound({ claimSize: 3 });
+      const room = makeRound({ team1: ['a1', 'a2', 'a3', 'a4'], claimSize: 3 });
       clapAndLock({ room, clapper: 'a1', picks: ['a2', 'b1'] });
       const pub = JSON.stringify(room.getPublicRoundState());
       expect(pub).not.toContain('b1');
     });
 
-    it('an out player cannot clap again or guess, but can still be picked', () => {
+    it('an out player cannot clap again or be picked', () => {
       const room = makeRound();
       clapAndLock({ room, clapper: 'a1', picks: ['b1'] });
       expect(room.clapFor({ playerId: 'a1' })).toEqual({ ok: false, message: 'You are out this round.' });
-      clapAndLock({ room, clapper: 'a2', picks: ['a1'] });
-      expect(room.getPublicRoundState()!.guessing).toMatchObject({ clapperId: 'a2', namedIds: ['a1'], team: 2 });
+      room.clapFor({ playerId: 'a2' });
+      expect(room.toggleTeammate({ playerId: 'a2', targetId: 'a1' })).toEqual({
+        ok: false,
+        message: 'A1 is out this round.',
+      });
+      expect(room.getPublicRoundState()!.clap!.selectedIds).toEqual([]);
     });
 
-    it('ends the round with only wrong clap points once every dealt in player is out', () => {
-      const room = makeRound({ team1: ['a1'], team2: ['b1'] });
+    it('the last player still in can clap with nobody to pick, and name the word', () => {
+      const room = makeRound({ team1: ['a1', 'a2'], team2: ['b1', 'b2'] });
+      for (const id of ['a1', 'a2', 'b2']) room.removePlayer(id);
+      expect(room.clapFor({ playerId: 'b1' })).toEqual({ ok: true });
+      room.reconcileRoster();
+      expect(room.getPublicRoundState()!.clap).toEqual({ clapperId: 'b1', selectedIds: [] });
+      expect(room.clapperGuessWord({ playerId: 'b1', word: room.teamWords[1] })).toEqual({ ok: true });
+      expect(room.getFullReveal().outcome).toBe('word-named');
+    });
+  });
+
+  describe('redeal', () => {
+    it('lets only the host drop a round, refunds wrong claps and deals a clean one with the same number', () => {
+      const room = makeRound();
       clapAndLock({ room, clapper: 'a1', picks: ['b1'] });
+      clapAndLock({ room, clapper: 'a2', picks: ['a3'] });
+      const { roundsPlayed, words } = room;
+      expect(room.voidRoundForRedeal({ playerId: 'a2' }).ok).toBe(false);
+      expect(room.voidRoundForRedeal({ playerId: room.hostId })).toEqual({ ok: true });
+      room.startRound();
+      expect(room.roundsPlayed).toBe(roundsPlayed);
+      expect(room.words).not.toEqual(words);
+      expect(room.getPublicRoundState()).toMatchObject({ claps: [], outIds: [], clap: null, guessing: null });
+      for (const p of room.getActivePlayers()) expect(p.points).toBe(10);
+    });
+
+    it('is refused outside a round and with fewer than 2 connected players', () => {
+      const lobby = makeRoom({ playerCount: 4 });
+      expect(lobby.voidRoundForRedeal({ playerId: 'p1' }).ok).toBe(false);
+      const room = makeRound({ team1: ['a1'], team2: ['b1'] });
+      room.getPlayer('b1')!.connected = false;
+      expect(room.voidRoundForRedeal({ playerId: 'a1' }).ok).toBe(false);
+      expect(room.roundsPlayed).toBe(1);
+    });
+  });
+
+  describe('a team too small to clap', () => {
+    it('hands the round to the other team once wrong claps leave fewer than a full claim', () => {
+      const room = makeRound();
+      clapAndLock({ room, clapper: 'a1', picks: ['b1'] });
+      clapAndLock({ room, clapper: 'b1', picks: ['a2'] });
       expect(room.phase).toBe(YipYapPhase.ROUND);
-      clapAndLock({ room, clapper: 'b1', picks: ['a1'] });
+      clapAndLock({ room, clapper: 'a2', picks: ['b2'] });
       expect(room.phase).toBe(YipYapPhase.GAME_OVER);
-      expect(room.getFullReveal().outcome).toBe('all-out');
-      expect(room.getPlayer('a1')!.points).toBe(10 + P.wrongClapClapper + P.wrongClapOpponent + P.wrongClapDecoy);
-      expect(room.getPlayer('b1')!.points).toBe(10 + P.wrongClapClapper + P.wrongClapOpponent + P.wrongClapDecoy);
+      expect(room.getFullReveal()).toMatchObject({ outcome: 'team-short', shortTeam: 1 });
+      expect(room.getPlayer('a1')!.points).toBe(10 + P.wrongClapClapper + P.wrongClapOpponent);
+      expect(room.getPlayer('b3')!.points).toBe(10 + P.teamShortWinner + 2 * P.wrongClapOpponent);
+      const restored = YipYapRoom.fromJSON(JSON.parse(JSON.stringify(room.toJSON())));
+      expect(restored.getFullReveal()).toEqual(room.getFullReveal());
+      room.startRound();
+      expect(room.shortTeam).toBeNull();
+    });
+
+    it('a team dealt one player loses only when that player is out', () => {
+      const room = makeRound({ team1: ['a1'], team2: ['b1', 'b2', 'b3'] });
+      clapAndLock({ room, clapper: 'b1', picks: ['a1'] });
+      expect(room.phase).toBe(YipYapPhase.ROUND);
+      clapAndLock({ room, clapper: 'a1', picks: ['b2'] });
+      expect(room.getFullReveal()).toMatchObject({ outcome: 'team-short', shortTeam: 1 });
+    });
+
+    it('a leave never hands over the win', () => {
+      const room = makeRound({ claimSize: 3 });
+      room.removePlayer('a3');
+      room.reconcileRoster();
+      expect(room.phase).toBe(YipYapPhase.ROUND);
+    });
+  });
+
+  describe('clapper word guess', () => {
+    it('naming the other team word ends the round and pays the clapper', () => {
+      const room = makeRound();
+      room.clapFor({ playerId: 'a1' });
+      room.toggleTeammate({ playerId: 'a1', targetId: 'a2' });
+      expect(room.clapperGuessWord({ playerId: 'a1', word: room.teamWords[2] })).toEqual({ ok: true });
+      expect(room.phase).toBe(YipYapPhase.GAME_OVER);
+      expect(room.getFullReveal()).toMatchObject({
+        outcome: 'word-named',
+        clapperTeam: null,
+        wordGuess: { clapperId: 'a1', team: 1, word: room.teamWords[2], right: true },
+      });
+      expect(room.getPlayer('a1')!.points).toBe(10 + P.wordGuessRightClapper);
+      for (const id of ['a2', 'a3', 'b1', 'b2', 'b3']) expect(room.getPlayer(id)!.points).toBe(10);
+    });
+
+    it('a wrong word also ends the round, charges the clapper once and survives a restart', () => {
+      const room = makeRound();
+      const word = otherWord(room);
+      room.clapFor({ playerId: 'a1' });
+      expect(room.clapperGuessWord({ playerId: 'a1', word })).toEqual({ ok: true });
+      expect(room.getFullReveal().outcome).toBe('word-missed');
+      expect(room.getPlayer('a1')!.points).toBe(10 + P.wordGuessWrongClapper);
+      const restored = YipYapRoom.fromJSON(JSON.parse(JSON.stringify(room.toJSON())));
+      expect(restored.getFullReveal()).toEqual(room.getFullReveal());
+      room.startRound();
+      expect(room.wordGuess).toBeNull();
+    });
+
+    it('is only for the open clapper, with a listed word that is not their own', () => {
+      const room = makeRound();
+      const word = room.teamWords[2];
+      expect(room.clapperGuessWord({ playerId: 'a1', word }).ok).toBe(false);
+      room.clapFor({ playerId: 'a1' });
+      expect(room.clapperGuessWord({ playerId: 'a2', word }).ok).toBe(false);
+      expect(room.clapperGuessWord({ playerId: 'a1', word: 'not a listed word' }).ok).toBe(false);
+      expect(room.clapperGuessWord({ playerId: 'a1', word: room.teamWords[1] })).toEqual({
+        ok: false,
+        message: "That is your own word. Pick the other team's.",
+      });
+      expect(room.phase).toBe(YipYapPhase.ROUND);
+      room.toggleTeammate({ playerId: 'a1', targetId: 'a2' });
+      room.lockClap({ playerId: 'a1' });
+      expect(room.clapperGuessWord({ playerId: 'a1', word }).ok).toBe(false);
     });
   });
 
@@ -396,11 +504,11 @@ describe('YipYapRoom', () => {
     });
 
     it('ends the round when everyone still seated is out', () => {
-      const room = makeRound({ team1: ['a1', 'a2'], team2: ['b1', 'b2'] });
+      const room = makeRound();
       clapAndLock({ room, clapper: 'a1', picks: ['b1'] });
-      clapAndLock({ room, clapper: 'b1', picks: ['a1'] });
-      clapAndLock({ room, clapper: 'a2', picks: ['b2'] });
-      room.removePlayer('b2');
+      clapAndLock({ room, clapper: 'b1', picks: ['a2'] });
+      expect(room.phase).toBe(YipYapPhase.ROUND);
+      for (const id of ['a2', 'a3', 'b2', 'b3']) room.removePlayer(id);
       room.reconcileRoster();
       expect(room.getFullReveal().outcome).toBe('all-out');
     });
@@ -517,7 +625,7 @@ describe('YipYapRoom', () => {
 
   describe('rejoin snapshot and restart', () => {
     it('restores who clapped, selections, outs, guesses, locks and the timer exactly', () => {
-      const room = makeRound({ claimSize: 3 });
+      const room = makeRound({ team2: ['b1', 'b2', 'b3', 'b4'], claimSize: 3 });
       clapAndLock({ room, clapper: 'b3', picks: ['a1', 'a2'] });
       clapAndLock({ room, clapper: 'a1', picks: ['a2', 'a3'] });
       room.pickWord({ playerId: 'b1', word: room.teamWords[1] });

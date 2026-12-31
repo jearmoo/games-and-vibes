@@ -18,7 +18,7 @@ Kicking a bot from the host's roster stops only that bot; the others keep playin
 
 A bot that loses its connection reconnects, rejoins its seat, and issues again whatever the game still needs from it, so an action dropped by the outage is not lost. Bot names must be unique in the room: the server refuses a join with the name of a connected player ("That name is taken") and treats it as a reconnect when that player is offline, so a second bots process in the same room needs `--name-prefix`.
 
-Yip Yap bots play every role in fill mode too: after 20 to 60 seconds a bot that is not out claps (unless someone clapped first), picks random teammates and locks in, guesses along with its team (all guessing bots pick the same word that is not their own), and taps Ready on the result screen. In solo mode the host bot also sets a 5 second guess timer and deals the first round; later rounds deal by the ready majority.
+Yip Yap bots play every role in fill mode too: after 20 to 60 seconds a bot that is not out claps (unless someone clapped first), picks random teammates and locks in (or guesses a random word if too few players are left to pick), guesses along with its team (all guessing bots pick the same word that is not their own), and taps Ready on the result screen. In solo mode the host bot also sets a 5 second guess timer and deals the first round; later rounds deal by the ready majority.
 
 ## Step mode
 
