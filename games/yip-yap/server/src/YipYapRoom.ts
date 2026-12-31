@@ -248,20 +248,25 @@ export class YipYapRoom extends BaseRoom<YipYapPlayer> {
     return this.getActivePlayers().filter((p) => p.connected).length;
   }
 
+  /** Everyone in the room, online or not: a round deals to all of them, so the claim size counts them all. */
+  seatedCount(): number {
+    return this.getActivePlayers().length;
+  }
+
   /** The claim size the lobby shows: explicit for the head count it was set at, else Auto. */
   lobbyClaimSize(): { value: number; auto: boolean } {
-    return effectiveClaimSize({ settings: this.settings, playerCount: this.connectedCount() });
+    return effectiveClaimSize({ settings: this.settings, playerCount: this.seatedCount() });
   }
 
   /**
-   * An explicit claim size holds only for the head count it was chosen at: once the count changes it is Auto again.
+   * An explicit claim size holds only for the head count it was chosen at: once someone joins or leaves it is Auto again.
    * Runs on roster changes outside a round (a connection blip mid round does not wipe the host's choice). Returns
    * whether the settings changed.
    */
   syncClaimSize(): boolean {
     if (this.phase === YipYapPhase.ROUND) return false;
     if (this.settings.claimSize === null) return false;
-    if (this.settings.claimSizeHeadCount === this.connectedCount()) return false;
+    if (this.settings.claimSizeHeadCount === this.seatedCount()) return false;
     this.settings.claimSize = null;
     this.settings.claimSizeHeadCount = null;
     return true;
@@ -287,7 +292,7 @@ export class YipYapRoom extends BaseRoom<YipYapPlayer> {
       this.settings.claimSize = null;
       this.settings.claimSizeHeadCount = null;
     } else if (claimSize !== undefined) {
-      const count = this.connectedCount();
+      const count = this.seatedCount();
       const value = Number(claimSize);
       const max = maxClaimSize(count);
       if (!Number.isInteger(value) || value < MIN_CLAIM_SIZE || value > max) {

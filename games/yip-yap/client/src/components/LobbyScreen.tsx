@@ -39,9 +39,9 @@ export default function LobbyScreen() {
 
   const connectedCount = players.filter((p) => p.connected).length;
   const canStart = connectedCount >= 2;
-  const claim = settings ? effectiveClaimSize({ settings, playerCount: connectedCount }) : null;
+  const claim = settings ? effectiveClaimSize({ settings, playerCount: players.length }) : null;
   const claimOptions = Array.from(
-    { length: maxClaimSize(connectedCount) - MIN_CLAIM_SIZE + 1 },
+    { length: maxClaimSize(players.length) - MIN_CLAIM_SIZE + 1 },
     (_, i) => MIN_CLAIM_SIZE + i,
   );
   const updateSettings = (payload: { timerSeconds?: number; claimSize?: number | null }) =>

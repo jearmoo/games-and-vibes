@@ -80,7 +80,7 @@ If the same player rejoins from a new tab or device (same session, or their name
 
 | Phase     | Player Disconnects                                                                          | Player Leaves or Is Kicked                                                  | Host            |
 | --------- | ------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- | --------------- |
-| LOBBY     | Explicit clap size goes back to Auto (head count changed)                                   | Removed; explicit clap size goes back to Auto                               | Auto-reassigned |
+| LOBBY     | Clap size stays the same: it counts everyone in the room                                    | Removed; explicit clap size goes back to Auto                               | Auto-reassigned |
 | ROUND     | Keeps team, word, out status, open clap and guess pick; still counts as an eligible guesser | Soft-removed: stays in this round's reveal, not dealt next round. See below | Auto-reassigned |
 | GAME_OVER | Ready majority is recounted over connected players, so a disconnect can deal the next round | Removed; ready majority recounted                                           | Auto-reassigned |
 

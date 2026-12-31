@@ -76,7 +76,7 @@ function startRoundAndBroadcast({ room, io, metrics }: { room: YipYapRoom; io: S
 }
 
 /**
- * Roster changed (join, leave, kick, disconnect): reset an explicit claim size whose head count no longer matches,
+ * Roster changed (join, leave, kick, disconnect): reset an explicit claim size once a join or leave changes the head count,
  * apply the change to an open round, and deal the next round if the ready majority is now reached.
  */
 export function handleRosterChange({

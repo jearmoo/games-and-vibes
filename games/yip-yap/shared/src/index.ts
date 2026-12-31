@@ -107,7 +107,7 @@ export interface YipYapSettings extends RoomSettings {
   timerSeconds: number;
   /** Explicit claim size chosen by the host, or null for Auto. */
   claimSize: number | null;
-  /** Connected head count when the host chose claimSize. A different count means Auto again. */
+  /** Players in the room, online or not, when the host chose claimSize. A different count means Auto again. */
   claimSizeHeadCount: number | null;
 }
 

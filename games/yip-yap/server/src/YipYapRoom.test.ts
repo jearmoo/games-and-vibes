@@ -101,7 +101,7 @@ describe('YipYapRoom', () => {
   });
 
   describe('claim size', () => {
-    it('defaults by connected player count: 2 under 6, 3 for 6 to 9, 4 for 10 to 13, 5 from 14', () => {
+    it('defaults by player count: 2 under 6, 3 for 6 to 9, 4 for 10 to 13, 5 from 14', () => {
       const expected: Record<number, number> = { 2: 2, 4: 2, 5: 2, 6: 3, 9: 3, 10: 4, 13: 4, 14: 5, 20: 5 };
       for (const [count, size] of Object.entries(expected)) {
         const room = makeRoom({ playerCount: Number(count) });
@@ -111,11 +111,19 @@ describe('YipYapRoom', () => {
       }
     });
 
-    it('counts only connected players for Auto', () => {
-      const room = makeRoom({ playerCount: 7 });
-      room.getPlayer('p7')!.connected = false;
-      room.getPlayer('p6')!.connected = false;
-      expect(room.lobbyClaimSize().value).toBe(2);
+    it('does not change when players go offline, for Auto or an explicit value, up to and including the deal', () => {
+      const auto = makeRoom({ playerCount: 7 });
+      const explicit = makeRoom({ playerCount: 7 });
+      explicit.updateSettings({ playerId: 'p1', claimSize: 2 });
+      for (const room of [auto, explicit]) {
+        const before = room.lobbyClaimSize();
+        room.getPlayer('p7')!.connected = false;
+        room.getPlayer('p6')!.connected = false;
+        expect(room.syncClaimSize()).toBe(false);
+        expect(room.lobbyClaimSize()).toEqual(before);
+        room.startRound();
+        expect(room.roundClaimSize).toBe(before.value);
+      }
     });
 
     it('lets the host set a value between 2 and the smaller team, and rejects others', () => {
