@@ -34,12 +34,26 @@ export class MetricsCollector {
   private data: MetricsData;
   private readonly store: MetricsStore;
   private readonly maxDays = 30;
-  private flushInterval: ReturnType<typeof setInterval>;
+  private flushInterval?: ReturnType<typeof setInterval>;
 
-  constructor(store: MetricsStore) {
+  /** autoStartTimers: see RoomManagerOptions. Default: true. */
+  constructor(store: MetricsStore, { autoStartTimers = true }: { autoStartTimers?: boolean } = {}) {
     this.store = store;
     this.data = this.load();
-    this.flushInterval = setInterval(() => this.flush(), 60_000);
+    if (autoStartTimers) this.startTimers();
+  }
+
+  /** Safe to call when it already runs. */
+  startTimers(): void {
+    this.flushInterval ??= setInterval(() => this.flush(), 60_000);
+  }
+
+  /** Stops the timer and writes what it had not written yet. */
+  stopTimers(): void {
+    clearInterval(this.flushInterval);
+    this.flushInterval = undefined;
+    this.pruneOldDays();
+    this.store.flushSync(this.data);
   }
 
   private today(): string {
@@ -148,8 +162,6 @@ export class MetricsCollector {
   }
 
   destroy(): void {
-    clearInterval(this.flushInterval);
-    this.pruneOldDays();
-    this.store.flushSync(this.data);
+    this.stopTimers();
   }
 }

@@ -5,6 +5,7 @@ export const GAME_SERVER_PORTS: Record<string, number> = {
   odes: 4060,
   'yip-yap': 4070,
   tworooms: 4080,
+  interference: 4100,
 };
 
 export function defaultServerUrl(game: string): string {

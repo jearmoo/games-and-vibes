@@ -1,4 +1,5 @@
 import { io, Socket } from 'socket.io-client';
+import { SOCKET_PATH, roomCodeFromUrl } from './basePath.js';
 import { clearSession, loadSession } from './sessionStore.js';
 
 export interface SocketOptions {
@@ -29,6 +30,7 @@ export function createSocket(opts: SocketOptions): {
   onReconnectExpired: (handler: () => void) => void;
 } {
   const socket: Socket = io(opts.url ?? window.location.origin, {
+    path: SOCKET_PATH,
     transports: ['websocket', 'polling'],
     autoConnect: true,
   });
@@ -54,8 +56,7 @@ export function createSocket(opts: SocketOptions): {
     if (!session) return;
 
     // If URL has a room code, only auto-reconnect if it matches the saved session
-    const urlPath = window.location.pathname.replace(/^\//, '');
-    const urlRoomCode = /^[A-Za-z0-9]{4}$/.test(urlPath) ? urlPath.toUpperCase() : null;
+    const urlRoomCode = roomCodeFromUrl();
     if (!urlRoomCode) return;
     if (urlRoomCode !== session.roomCode) return;
 

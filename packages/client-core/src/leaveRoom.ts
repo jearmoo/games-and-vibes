@@ -1,4 +1,5 @@
 import type { Socket } from 'socket.io-client';
+import { homePath } from './basePath.js';
 import { clearSession } from './sessionStore.js';
 
 export interface LeaveRoomOptions {
@@ -11,5 +12,5 @@ export function leaveRoom({ socket, sessionKey, resetStore }: LeaveRoomOptions):
   socket.emit('room:leave');
   clearSession(sessionKey);
   resetStore();
-  window.history.replaceState(null, '', '/');
+  window.history.replaceState(null, '', homePath());
 }

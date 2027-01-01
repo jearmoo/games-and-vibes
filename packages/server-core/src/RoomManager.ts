@@ -12,13 +12,18 @@ export interface RoomManagerOptions<T extends BaseRoom> {
   roomFactory: (code: string, hostId: string) => T;
   roomFromJSON: (data: any) => T;
   snapshotPath?: string;
+  /**
+   * Start the cleanup and snapshot timers right away. Default: true. A Durable Object passes false and runs them only
+   * while someone is connected, because a pending timer keeps the object awake and using up the daily allowance.
+   */
+  autoStartTimers?: boolean;
 }
 
 export class RoomManager<T extends BaseRoom> {
   private rooms: Map<string, T> = new Map();
   private playerToRoom: Map<string, string> = new Map();
-  private cleanupInterval: ReturnType<typeof setInterval>;
-  private snapshotInterval: ReturnType<typeof setInterval>;
+  private cleanupInterval?: ReturnType<typeof setInterval>;
+  private snapshotInterval?: ReturnType<typeof setInterval>;
   private store: RoomStore | null;
   private roomFactory: (code: string, hostId: string) => T;
   private roomFromJSON: (data: any) => T;
@@ -29,8 +34,20 @@ export class RoomManager<T extends BaseRoom> {
     this.roomFactory = opts.roomFactory;
     this.roomFromJSON = opts.roomFromJSON;
     this.snapshotPath = opts.snapshotPath ?? null;
-    this.cleanupInterval = setInterval(() => this.cleanup(), 60_000);
-    this.snapshotInterval = setInterval(() => this.snapshot(), 60_000);
+    if (opts.autoStartTimers ?? true) this.startTimers();
+  }
+
+  /** Safe to call when they already run. */
+  startTimers(): void {
+    this.cleanupInterval ??= setInterval(() => this.cleanup(), 60_000);
+    this.snapshotInterval ??= setInterval(() => this.snapshot(), 60_000);
+  }
+
+  stopTimers(): void {
+    clearInterval(this.cleanupInterval);
+    clearInterval(this.snapshotInterval);
+    this.cleanupInterval = undefined;
+    this.snapshotInterval = undefined;
   }
 
   private snapshot(): void {
@@ -150,7 +167,6 @@ export class RoomManager<T extends BaseRoom> {
   }
 
   destroy(): void {
-    clearInterval(this.cleanupInterval);
-    clearInterval(this.snapshotInterval);
+    this.stopTimers();
   }
 }
