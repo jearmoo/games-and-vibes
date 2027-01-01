@@ -233,7 +233,8 @@ function HowItWorks({ claimSize }: { claimSize: number }) {
         </li>
         <li>
           Wrong: you lose {loss} points and are out for the round.
-          {decoyGain > 0 && ` Each opponent you picked gains ${decoyGain} when the round ends.`}{' '}
+          {decoyGain > 0 &&
+            ` Each opponent you picked gains ${decoyGain} when the round ends, once a round at most.`}{' '}
         </li>
         <li>
           Play goes on unless wrong claps leave a team with too few players to clap. Then the other team wins the round

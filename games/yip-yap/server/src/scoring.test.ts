@@ -111,6 +111,20 @@ describe('scoreRound', () => {
     });
   });
 
+  it('pays a player the decoy line once a round, however many clappers they fooled', () => {
+    const lines = scoreRound({
+      players,
+      claps: [
+        { clapperId: 'a1', selectedIds: ['b1', 'b2'], right: false },
+        { clapperId: 'a2', selectedIds: ['b1', 'b3'], right: false },
+      ],
+      guess: null,
+    });
+    for (const playerId of ['b1', 'b2', 'b3']) {
+      expect(sourcesFor({ lines, playerId }).filter((s) => s === 'wrongClapDecoy')).toHaveLength(1);
+    }
+  });
+
   it('pays nothing for a right clap when there was no guess', () => {
     expect(
       scoreRound({ players, claps: [{ clapperId: 'a1', selectedIds: ['a2'], right: true }], guess: null }),
