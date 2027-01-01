@@ -90,6 +90,7 @@ Round details:
 - The rejoin snapshot (`buildRejoinState`) carries the whole public round: claim size, finished claps, out players, the open clap with its live selection, and the guess with every pick, lock and the timer start. The client replaces all local round state with it. On the result screen it carries the reveal and the ready list.
 - A clapper who leaves or is kicked mid clap: the clap is dropped with no penalty (anyone not out may clap again). A selected player who leaves drops out of the selection. If too few players are left to pick, the clap stays open: the clapper can still guess the other team's word, which ends the round.
 - A guesser who leaves no longer counts toward the guess majority; the majority is recounted at once and can end the guess. Disconnected guessers still count. With nobody left to guess, the guess fails.
+- The host can kick at any time: from the lobby list, or from Players on the round and result screens.
 - If wrong claps leave a team too small to clap, the other team wins the round. Only out players count toward this: a leave or a kick never hands over a win.
 - Bad words: the host has New words on the round screen (behind a confirm). It deals new words and teams at once, late joiners included. The dropped round does not count, and wrong clap penalties already paid are refunded.
 - If every dealt in player still seated is out, the round ends with no further points.

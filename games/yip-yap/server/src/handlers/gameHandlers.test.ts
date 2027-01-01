@@ -236,6 +236,21 @@ describe('yip yap game handlers', () => {
       expect(lastUpdate(room).public.clap).toBeNull();
     });
 
+    it('a kick mid clap drops the clap and the round goes on, without handing over a win', async () => {
+      const room = round();
+      act({ as: 'b1', event: YipYapEvent.Clap });
+      for (const id of ['b1', 'b2', 'b3']) {
+        room.kickPlayer(id);
+        ctx.setPlayerId('a1');
+        socket.trigger('player:kick', { targetId: id });
+        await nextTick();
+      }
+      expect(room.phase).toBe(YipYapPhase.ROUND);
+      expect(room.roundClaimSize).toBe(2);
+      expect(lastUpdate(room).public.clap).toBeNull();
+      expect(lastUpdate(room).players.map((p) => p.id)).toEqual(['a1', 'a2', 'a3']);
+    });
+
     it('recounts ready on a disconnect and deals the next round', async () => {
       const room = round();
       clap({ clapper: 'a1', pick: 'a2' });

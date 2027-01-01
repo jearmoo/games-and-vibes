@@ -28,7 +28,7 @@ export const YIP_YAP_POINTS = {
   stealLockedBonus: 0, // extra for each member who had locked in the right word
   /** Wrong clap. */
   wrongClapClapper: -2,
-  wrongClapDecoy: 1, // each opposing player the clapper picked by mistake, paid at round end so it never leaks teams mid round
+  wrongClapDecoy: 1, // each opposing player a clapper picked by mistake, once a round however many they fooled, paid at round end so it never leaks teams mid round
   wrongClapOpponent: 0, // each opposing player, per wrong clap, paid at round end so it never leaks teams mid round
   /** The clapper named the other team's word instead of picking teammates. Right or wrong, the round ends. */
   wordGuessRightClapper: 2,
@@ -242,6 +242,7 @@ export function scoreRound(facts: RoundFacts): ScoreLine[] {
   const P = YIP_YAP_POINTS;
   const teamOf = new Map(facts.players.map((p) => [p.id, p.team]));
   const lines: ScoreLine[] = [];
+  const paidDecoys = new Set<string>();
   const add = ({ playerId, source, reason }: { playerId: string; source: PointSource; reason: string }) => {
     if (P[source] === 0) return;
     lines.push({ playerId, source, points: P[source], reason });
@@ -252,8 +253,9 @@ export function scoreRound(facts: RoundFacts): ScoreLine[] {
     const clapperTeam = teamOf.get(clap.clapperId);
     add({ playerId: clap.clapperId, source: 'wrongClapClapper', reason: 'Clapped wrong' });
     for (const id of clap.selectedIds) {
-      if (teamOf.get(id) !== clapperTeam)
-        add({ playerId: id, source: 'wrongClapDecoy', reason: 'Fooled an opposing clapper' });
+      if (teamOf.get(id) === clapperTeam || paidDecoys.has(id)) continue;
+      paidDecoys.add(id);
+      add({ playerId: id, source: 'wrongClapDecoy', reason: 'Fooled an opposing clapper' });
     }
     for (const p of facts.players) {
       if (p.team !== clapperTeam)

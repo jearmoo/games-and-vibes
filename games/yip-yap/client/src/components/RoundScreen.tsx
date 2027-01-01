@@ -13,6 +13,7 @@ import {
 import { useAction, useGameStore, useIsHost, useOnline } from '../store';
 import BottomBar from './BottomBar';
 import LeaveGameButton from './LeaveGameButton';
+import PlayersButton from './PlayersButton';
 
 const WRONG_CLAP_LOSS = Math.abs(YIP_YAP_POINTS.wrongClapClapper);
 const WORD_GUESS_GAIN = YIP_YAP_POINTS.wordGuessRightClapper;
@@ -219,8 +220,11 @@ function Round({
 
   const playerList = (
     <section ref={tableRef} className="scroll-mt-4">
-      <div className={`${label} mb-2`}>
-        {amClapper ? `Pick ${teammates(needed)} (${clap.selectedIds.length} of ${needed})` : 'At the table'}
+      <div className="mb-2 flex items-center justify-between gap-3">
+        <div className={label}>
+          {amClapper ? `Pick ${teammates(needed)} (${clap.selectedIds.length} of ${needed})` : 'At the table'}
+        </div>
+        <PlayersButton className="min-h-11 shrink-0 text-gray-500 hover:text-white text-xs tracking-wider transition-colors px-3 border border-white/5 rounded-lg" />
       </div>
       <div className="grid grid-cols-2 gap-1.5">
         {inRound.map((p) => {

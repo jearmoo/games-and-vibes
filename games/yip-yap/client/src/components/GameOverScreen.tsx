@@ -5,6 +5,7 @@ import { YipYapEvent, readyMajority, type FullReveal, type TeamId } from '@games
 import { useAction, useGameStore, useIsHost, useOnline } from '../store';
 import BottomBar from './BottomBar';
 import LeaveGameButton from './LeaveGameButton';
+import PlayersButton from './PlayersButton';
 
 const label = 'text-gray-400 text-[10px] tracking-[0.3em] uppercase';
 
@@ -77,7 +78,7 @@ export default function GameOverScreen() {
   const clapperIds = new Set([...reveal.claps, ...(wordGuess ? [wordGuess] : [])].map((c) => c.clapperId));
 
   const connected = roster.filter((p) => p.connected);
-  const readyNames = connected.filter((p) => readyIds.includes(p.id)).map((p) => p.name);
+  const readyCount = connected.filter((p) => readyIds.includes(p.id)).length;
   const needed = readyMajority(connected.length);
   const amReady = readyIds.includes(myId);
 
@@ -167,40 +168,29 @@ export default function GameOverScreen() {
       </section>
 
       <BottomBar>
-        <div className="space-y-2">
-          <div role="status" aria-live="polite" className="text-center text-xs text-gray-300">
-            {readyNames.length} of {connected.length} ready, next round deals at {needed}
-            {readyNames.length > 0 && <span className="text-gray-500">: {readyNames.join(', ')}</span>}
-          </div>
-          <div className="flex gap-2">
-            {host && (
-              <button
-                type="button"
-                onClick={() => setConfirmingLobby(true)}
-                disabled={!online || !!pending}
-                className="min-h-12 px-3 rounded-2xl border border-white/10 bg-surface-raised text-gray-300 text-sm disabled:opacity-40"
-              >
-                Lobby
-              </button>
-            )}
+        <div className="flex gap-2">
+          {host && (
             <button
               type="button"
-              aria-pressed={amReady}
-              onClick={() => void run({ key: 'ready', event: YipYapEvent.SetReady, payload: { ready: !amReady } })}
+              onClick={() => setConfirmingLobby(true)}
               disabled={!online || !!pending}
-              className={`flex-1 min-h-12 rounded-2xl font-display text-lg tracking-wider text-white transition-all active:scale-[0.97] disabled:opacity-40 ${
-                amReady ? 'bg-emerald-700/60 border border-emerald-400/60' : 'btn-success'
-              }`}
+              className="min-h-12 px-3 rounded-2xl border border-white/10 bg-surface-raised text-gray-300 text-sm disabled:opacity-40"
             >
-              {!online
-                ? 'Reconnecting...'
-                : pending
-                  ? 'Sending...'
-                  : amReady
-                    ? 'Ready. Tap to undo'
-                    : 'Ready for next round'}
+              Lobby
             </button>
-          </div>
+          )}
+          <PlayersButton className="min-h-12 px-3 rounded-2xl border border-white/10 bg-surface-raised text-gray-300 text-sm" />
+          <button
+            type="button"
+            aria-pressed={amReady}
+            onClick={() => void run({ key: 'ready', event: YipYapEvent.SetReady, payload: { ready: !amReady } })}
+            disabled={!online || !!pending}
+            className={`flex-1 min-h-12 rounded-2xl font-display text-lg tracking-wider text-white transition-all active:scale-[0.97] disabled:opacity-40 ${
+              amReady ? 'bg-emerald-700/60 border border-emerald-400/60' : 'btn-success'
+            }`}
+          >
+            {online ? `Ready ${readyCount}/${needed}` : 'Reconnecting...'}
+          </button>
         </div>
       </BottomBar>
 
